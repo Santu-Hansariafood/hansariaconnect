@@ -32,6 +32,10 @@ const NotificationPermissionPrompt = dynamic(
     import("@/components/common/NotificationPermissionPrompt/NotificationPermissionPrompt"),
   { ssr: false },
 );
+const PwaInstallPrompt = dynamic(
+  () => import("@/components/common/PWAInstallPrompt/PwaInstallPrompt"),
+  { ssr: false },
+);
 interface User {
   id?: string;
   name?: string;
@@ -418,12 +422,6 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       try {
         let serverUser = await loadServerSession();
         if (!serverUser && savedUser) {
-          /*
-           * An app reopened from the Android home screen can report no session
-           * on the very first request while the device is still restoring its
-           * stored cookies. Confirm once more before treating the user as
-           * signed out, so a cold start does not force a fresh login.
-           */
           await new Promise((resolve) => setTimeout(resolve, 600));
           serverUser = await loadServerSession();
         }
@@ -431,7 +429,6 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
           setUser(serverUser);
           localStorage.setItem("hansariaUser", JSON.stringify(serverUser));
         } else {
-          // A 401 means the server session expired or was explicitly revoked.
           localStorage.removeItem("hansariaUser");
           setUser(null);
         }
@@ -640,11 +637,18 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       );
     }
     try {
-      await fetch("/api/auth/logout", {
+      const response = await fetch("/api/auth/logout", {
         method: "POST",
         credentials: "include",
       });
-    } catch {}
+      if (!response.ok) {
+        console.error(
+          `[AppProvider] Logout request failed with HTTP ${response.status}`,
+        );
+      }
+    } catch (error) {
+      console.error("[AppProvider] Logout request failed:", error);
+    }
     // Imported on demand so socket.io-client stays out of the first-load bundle
     // for anyone who has not entered the chat workspace yet.
     const { disconnectSocket } = await import("@/hooks/useSocket");
@@ -697,6 +701,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       <NotificationPermissionPrompt
         userId={user?.id ? String(user.id) : null}
       />
+      <PwaInstallPrompt userId={user?.id ? String(user.id) : null} />
       {children}
     </AppContext.Provider>
   );

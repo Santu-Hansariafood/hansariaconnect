@@ -41,6 +41,16 @@ type NotificationKey = "messages" | "groups" | "enabled" | "vibrate";
 
 const notificationKeys: NotificationKey[] = ["messages", "groups", "enabled"];
 
+/*
+ * Android WebView builds advertise themselves with a `; wv)` marker in the
+ * user agent. Unlike a Trusted Web Activity (which runs in Chrome and supports
+ * Service Workers + Web Push), a plain WebView cannot show system
+ * notifications at all, so this is what separates "notifications are off" from
+ * "this APK can never show notifications".
+ */
+const isAndroidWebViewEnvironment = (): boolean =>
+  typeof navigator !== "undefined" && /; wv\)/i.test(navigator.userAgent);
+
 const Settings = ({ user, theme, onThemeChange, onLogout }: any) => {
   const { initialTheme } = useSettings();
   const {
@@ -700,8 +710,16 @@ const Settings = ({ user, theme, onThemeChange, onLogout }: any) => {
               <div className="flex-1 min-w-0">
                 {browserPerm === "unsupported" ? (
                   <>
-                    <p className="font-semibold text-gray-700 dark:text-slate-200">Notifications not supported</p>
-                    <p className="text-sm text-gray-600 dark:text-slate-400 mt-0.5">Your browser does not support the Notification API.</p>
+                    <p className="font-semibold text-gray-700 dark:text-slate-200">
+                      {isAndroidWebViewEnvironment()
+                        ? "This APK cannot show notifications"
+                        : "Notifications not supported"}
+                    </p>
+                    <p className="text-sm text-gray-600 dark:text-slate-400 mt-0.5">
+                      {isAndroidWebViewEnvironment()
+                        ? "This app is running in an in-app WebView, which does not support notifications. Rebuild the APK as a Trusted Web Activity (TWA) so it opens in Chrome — that is what lets message alerts reach the Android notification bar."
+                        : "Your browser does not support the Notification API."}
+                    </p>
                   </>
                 ) : browserPerm === "granted" ? (
                   <>
