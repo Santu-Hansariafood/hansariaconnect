@@ -104,6 +104,7 @@ export default function NotificationManager({
     playStartupTune,
     playRingtone,
     showNotification,
+    refreshPreferences,
     setAppBadge,
   } = useNotifications(userId || undefined);
   const activeChatId = useRef<string | null>(null);
@@ -309,6 +310,33 @@ export default function NotificationManager({
     void playStartupTune(preferences.ringtone || "whatsapp");
   }, [playStartupTune, preferences.ringtone, preferencesLoaded]);
 
+  // A mute tapped on the notification is applied by the service worker; refresh
+  // this page's cached preferences so the mute takes effect while it is open.
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) {
+      return;
+    }
+
+    const handleWorkerMessage = (event: MessageEvent) => {
+      if (
+        typeof event.data === "object" &&
+        event.data !== null &&
+        "type" in event.data &&
+        event.data.type === "NOTIFICATION_MUTED"
+      ) {
+        void refreshPreferences();
+      }
+    };
+
+    navigator.serviceWorker.addEventListener("message", handleWorkerMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener(
+        "message",
+        handleWorkerMessage,
+      );
+    };
+  }, [refreshPreferences]);
+
   useEffect(() => {
     if (typeof window !== "undefined" && "Notification" in window) {
       console.log(
@@ -373,6 +401,16 @@ export default function NotificationManager({
           "[NotificationManager] ⏭️ message:notify skipped -",
           payload.kind,
           "notifications are disabled in preferences",
+        );
+        return;
+      }
+
+      // Chat muted from a notification action → stay completely quiet.
+      const chatKey = `${payload.kind}-${payload.chatId}`;
+      if (preferences.mutedChats.includes(chatKey)) {
+        console.log(
+          "[NotificationManager] 🔇 message:notify skipped - chat is muted:",
+          chatKey,
         );
         return;
       }
@@ -499,6 +537,7 @@ export default function NotificationManager({
     playRingtone,
     preferences.groups,
     preferences.messages,
+    preferences.mutedChats,
     preferences.ringtone,
     showNotification,
     userId,

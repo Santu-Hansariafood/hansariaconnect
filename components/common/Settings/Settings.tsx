@@ -16,6 +16,7 @@ import {
   AlertCircle,
   Play,
   Volume2,
+  Vibrate,
 } from "lucide-react";
 
 import { useSettings } from "@/hooks/settings/useSettings";
@@ -36,7 +37,7 @@ const Navbar = dynamic(() => import("@/components/common/Navbar/Navbar"), {
   loading: () => <Loading />,
 });
 
-type NotificationKey = "messages" | "groups" | "enabled";
+type NotificationKey = "messages" | "groups" | "enabled" | "vibrate";
 
 const notificationKeys: NotificationKey[] = ["messages", "groups", "enabled"];
 
@@ -281,6 +282,15 @@ const Settings = ({ user, theme, onThemeChange, onLogout }: any) => {
       await updatePreferences((current) => ({
         [key]: !current[key],
       }));
+    } finally {
+      setNotificationLoading(false);
+    }
+  };
+
+  const unmuteAllChats = async () => {
+    setNotificationLoading(true);
+    try {
+      await updatePreferences({ mutedChats: [] });
     } finally {
       setNotificationLoading(false);
     }
@@ -803,6 +813,54 @@ const Settings = ({ user, theme, onThemeChange, onLogout }: any) => {
               </button>
             </div>
           ))}
+
+          <div className="flex items-center justify-between px-4 py-3 bg-gray-50 rounded-xl mb-3 dark:bg-slate-800">
+            <div className="flex items-center gap-2">
+              <Vibrate className="w-4 h-4 text-gray-500 dark:text-slate-400" />
+              <p className="font-medium text-gray-800 dark:text-slate-100">Vibration</p>
+            </div>
+
+            <button
+              onClick={() => toggleNotification("vibrate")}
+              disabled={notificationLoading}
+              aria-pressed={notifications.vibrate}
+              aria-label="Vibration"
+              className={`w-12 h-6 rounded-full relative ${
+                notifications.vibrate ? "" : "bg-gray-300 dark:bg-slate-700"
+              }`}
+              style={
+                notifications.vibrate
+                  ? { backgroundColor: localTheme?.primary }
+                  : undefined
+              }
+            >
+              <span
+                className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-all ${
+                  notifications.vibrate ? "right-1" : "left-1"
+                }`}
+              />
+            </button>
+          </div>
+
+          {notifications.mutedChats.length > 0 && (
+            <div className="mb-3 flex items-center justify-between gap-3 px-4 py-3 rounded-xl border border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-900/25">
+              <div className="flex items-center gap-2 min-w-0">
+                <BellOff className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                <p className="text-sm text-amber-700 dark:text-amber-300">
+                  {notifications.mutedChats.length} muted{" "}
+                  {notifications.mutedChats.length === 1 ? "chat" : "chats"}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={unmuteAllChats}
+                disabled={notificationLoading}
+                className="shrink-0 rounded-lg bg-amber-500 px-3 py-1.5 text-sm font-medium text-white hover:bg-amber-600 transition disabled:opacity-60"
+              >
+                Unmute all
+              </button>
+            </div>
+          )}
 
           <div className="mt-4">
             <label className="block text-sm font-medium text-gray-700 dark:text-slate-200 mb-3">

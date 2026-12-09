@@ -33,6 +33,13 @@ export type PushPayload = {
    * both duplicate-free and never missing.
    */
   messageId?: string;
+  /**
+   * Whether the device should play its alert tone. Derived from the recipient's
+   * ringtone choice, so a "Silent" ringtone also silences the background push.
+   */
+  silent?: boolean;
+  /** Whether the device should vibrate. Derived from the recipient's toggle. */
+  vibrate?: boolean;
 };
 
 type StoredSubscription = {
@@ -45,12 +52,18 @@ export type NotificationPreferences = {
   enabled: boolean;
   messages: boolean;
   groups: boolean;
+  vibrate: boolean;
+  ringtone: string;
+  mutedChats: string[];
 };
 
 const DEFAULT_PREFERENCES: NotificationPreferences = {
   enabled: true,
   messages: true,
   groups: true,
+  vibrate: true,
+  ringtone: "whatsapp",
+  mutedChats: [],
 };
 
 const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || "";
@@ -107,6 +120,7 @@ export const getNotificationPreferences = async (
     const value: NotificationPreferences = {
       ...DEFAULT_PREFERENCES,
       ...(profile?.notifications || {}),
+      mutedChats: profile?.notifications?.mutedChats || DEFAULT_PREFERENCES.mutedChats,
     };
 
     if (preferencesCache.size >= PREFERENCES_CACHE_LIMIT) {
@@ -125,6 +139,14 @@ export const getNotificationPreferences = async (
     );
     return DEFAULT_PREFERENCES;
   }
+};
+
+/**
+ * Drops the cached preferences so a change (e.g. muting a chat from a
+ * notification) takes effect immediately instead of after the cache TTL.
+ */
+export const invalidateNotificationPreferences = (rawUserId: string): void => {
+  preferencesCache.delete(rawUserId);
 };
 
 /**
@@ -227,9 +249,14 @@ export const pushIfNotViewing = async (
     const preferences = await getNotificationPreferences(rawUserId);
     if (!preferences.enabled) return 0;
     if (kind === "group" ? !preferences.groups : !preferences.messages) return 0;
+    if (payload.tag && preferences.mutedChats.includes(payload.tag)) return 0;
     if (await isViewing()) return 0;
 
-    return await sendPushToUser(rawUserId, payload);
+    return await sendPushToUser(rawUserId, {
+      ...payload,
+      silent: preferences.ringtone === "none",
+      vibrate: preferences.vibrate,
+    });
   } catch (error) {
     console.error(
       "[webPush] Offline push failed:",

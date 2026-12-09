@@ -250,6 +250,19 @@ self.addEventListener("push", (event) => {
 
       if (isDuplicate) return;
 
+      // Chat alerts get WhatsApp-style quick actions. Non-chat alerts (e.g. the
+      // Settings test) stay action-free, matching the page-side notifications.
+      const isChatTag = typeof tag === "string" && /^(direct|group)-/i.test(tag);
+      const chatActions = isChatTag
+        ? [
+            { action: "read", title: "Mark as read" },
+            { action: "mute", title: "Mute" },
+          ]
+        : [];
+
+      const silent = payload.silent === true;
+      const shouldVibrate = !silent && payload.vibrate !== false;
+
       const options = {
         body:
           messageId && count > 1
@@ -260,11 +273,11 @@ self.addEventListener("push", (event) => {
         badge: toAbsoluteUrl("/favicon/android-chrome-192x192.png"),
         tag,
         renotify: Boolean(tag),
-        silent: false,
+        silent,
         requireInteraction: true,
-        vibrate: [0, 200, 100, 200],
+        vibrate: shouldVibrate ? [0, 200, 100, 200] : undefined,
         timestamp: payload.timestamp || Date.now(),
-        actions: [{ action: "open", title: "Open chat" }],
+        actions: chatActions,
         data: {
           url: targetUrl,
           tag,
@@ -280,8 +293,68 @@ self.addEventListener("push", (event) => {
 });
 
 self.addEventListener("notificationclick", (event) => {
-  event.notification.close();
-  const targetUrl = event.notification.data?.url || "/chat";
+  const notification = event.notification;
+  const action = event.action;
+  const data = notification.data || {};
+  const tag = data.tag;
+  const targetUrl = data.url || "/chat";
+
+  const parseChat = () => {
+    if (typeof tag !== "string") return null;
+    const match = tag.match(/^(direct|group)-([a-f0-9]{24})$/i);
+    return match ? { kind: match[1].toLowerCase(), chatId: match[2] } : null;
+  };
+
+  // Quick action buttons: mute the chat, or mark it read — without opening the app.
+  if (action === "mute" || action === "read") {
+    const chat = parseChat();
+    const endpoint =
+      action === "mute" ? "/api/notifications/mute" : "/api/read-receipts";
+
+    event.waitUntil(
+      (async () => {
+        // WhatsApp clears the whole stack for that chat when acted upon.
+        if (typeof tag === "string") {
+          const shown = await self.registration
+            .getNotifications({ tag })
+            .catch(() => []);
+          shown.forEach((item) => item.close());
+        } else {
+          notification.close();
+        }
+
+        if (!chat) return;
+
+        const body =
+          action === "mute"
+            ? { chatKey: tag, muted: true }
+            : chat.kind === "group"
+              ? { groupId: chat.chatId }
+              : { peerId: chat.chatId };
+
+        await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify(body),
+        }).catch(() => {});
+
+        // Let any open page drop its cached preferences so the mute applies
+        // immediately instead of after the next full reload.
+        if (action === "mute") {
+          const clients = await self.clients
+            .matchAll({ type: "window", includeUncontrolled: true })
+            .catch(() => []);
+          clients.forEach((client) =>
+            client.postMessage({ type: "NOTIFICATION_MUTED", chatKey: tag }),
+          );
+        }
+      })(),
+    );
+    return;
+  }
+
+  notification.close();
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
       const existing = clients.find((client) => "focus" in client);

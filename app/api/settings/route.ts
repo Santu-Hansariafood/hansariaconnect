@@ -18,7 +18,9 @@ type NotificationSettings = {
   messages?: boolean;
   groups?: boolean;
   enabled?: boolean;
+  vibrate?: boolean;
   ringtone?: string;
+  mutedChats?: string[];
 };
 
 type StoredSettings = {
@@ -54,7 +56,9 @@ const settingsSchema = z.object({
       messages: z.boolean().optional(),
       groups: z.boolean().optional(),
       enabled: z.boolean().optional(),
+      vibrate: z.boolean().optional(),
       ringtone: z.string().max(200).optional(),
+      mutedChats: z.array(z.string().max(120)).max(500).optional(),
     })
     .optional(),
 });
@@ -89,7 +93,9 @@ export async function GET(req: NextRequest) {
           messages: true,
           groups: true,
           enabled: true,
+          vibrate: true,
           ringtone: "whatsapp",
+          mutedChats: [],
         },
         preferredLanguage: user?.preferredLanguage || "en",
         allowedTemplateActions,
@@ -107,7 +113,9 @@ export async function GET(req: NextRequest) {
         messages: true,
         groups: true,
         enabled: true,
+        vibrate: true,
         ringtone: "whatsapp",
+        mutedChats: [],
       },
       preferredLanguage: user?.preferredLanguage || "en",
       allowedTemplateActions,
@@ -153,7 +161,9 @@ export async function POST(req: NextRequest) {
         ...(notifications.messages !== undefined && { messages: notifications.messages }),
         ...(notifications.groups !== undefined && { groups: notifications.groups }),
         ...(notifications.enabled !== undefined && { enabled: notifications.enabled }),
+        ...(notifications.vibrate !== undefined && { vibrate: notifications.vibrate }),
         ...(notifications.ringtone !== undefined && { ringtone: notifications.ringtone || "whatsapp" }),
+        ...(notifications.mutedChats !== undefined && { mutedChats: notifications.mutedChats }),
       };
     }
     if (preferredLanguage) {

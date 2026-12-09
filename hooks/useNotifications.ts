@@ -10,14 +10,19 @@ export interface NotificationPreferences {
   messages: boolean;
   groups: boolean;
   enabled: boolean;
+  vibrate: boolean;
   ringtone: string;
+  /** Chat keys (`direct-<id>` / `group-<id>`) muted from a notification action. */
+  mutedChats: string[];
 }
 
 const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
   messages: true,
   groups: true,
   enabled: true,
+  vibrate: true,
   ringtone: "whatsapp",
+  mutedChats: [],
 };
 
 let notificationPreferencesSnapshot = {
@@ -42,7 +47,10 @@ const arePreferencesEqual = (
   a.messages === b.messages &&
   a.groups === b.groups &&
   a.enabled === b.enabled &&
-  a.ringtone === b.ringtone;
+  a.vibrate === b.vibrate &&
+  a.ringtone === b.ringtone &&
+  a.mutedChats.length === b.mutedChats.length &&
+  a.mutedChats.every((key, index) => key === b.mutedChats[index]);
 
 const publishNotificationPreferences = (next: NotificationPreferences) => {
   if (!arePreferencesEqual(notificationPreferencesSnapshot, next)) {
@@ -74,10 +82,21 @@ const normalizePreferences = (
       ? value.enabled
       : DEFAULT_NOTIFICATION_PREFERENCES.enabled,
 
+  vibrate:
+    typeof value?.vibrate === "boolean"
+      ? value.vibrate
+      : DEFAULT_NOTIFICATION_PREFERENCES.vibrate,
+
   ringtone:
     typeof value?.ringtone === "string"
       ? value.ringtone
       : DEFAULT_NOTIFICATION_PREFERENCES.ringtone,
+
+  mutedChats: Array.isArray(value?.mutedChats)
+    ? value.mutedChats.filter(
+        (key): key is string => typeof key === "string" && key.length > 0,
+      )
+    : DEFAULT_NOTIFICATION_PREFERENCES.mutedChats,
 });
 
 const loadNotificationPreferences = async (
@@ -418,6 +437,26 @@ export function useNotifications(userId?: string | number) {
     [userId, normalizedUserId],
   );
 
+  /**
+   * Re-reads preferences from the server, bypassing the cached value. Used when
+   * another surface (e.g. a notification action in the service worker) changed
+   * them while this page was open.
+   */
+  const refreshPreferences = useCallback(async () => {
+    invalidateApiCache("/api/settings");
+    notificationPreferencesLoaded = false;
+
+    const loaded = await loadNotificationPreferences(
+      normalizedUserId ?? undefined,
+    );
+
+    if (activeUserIdRef.current === normalizedUserId) {
+      setPreferencesState({ userId: normalizedUserId, value: loaded });
+    }
+
+    return loaded;
+  }, [normalizedUserId]);
+
   const clearCustomRingtone = useCallback(() => {
     if (customAudioRef.current) {
       customAudioRef.current.pause();
@@ -693,7 +732,8 @@ export function useNotifications(userId?: string | number) {
         renotify: Boolean(tag) && !silent,
         silent,
         requireInteraction: !silent,
-        vibrate: silent ? undefined : NOTIFICATION_VIBRATION,
+        vibrate:
+          silent || !preferences.vibrate ? undefined : NOTIFICATION_VIBRATION,
         timestamp: Date.now(),
         data: {
           url: targetUrl,
@@ -702,9 +742,18 @@ export function useNotifications(userId?: string | number) {
         },
         ...(imageUrl ? { image: imageUrl } : {}),
       };
+      // WhatsApp-style quick actions, only for real chat alerts. Tapping the
+      // notification body still opens the chat.
+      const isChatTag =
+        typeof tag === "string" && /^(direct|group)-/.test(tag);
       const serviceWorkerOptions = {
         ...options,
-        actions: [{ action: "open", title: "Open chat" }],
+        actions: isChatTag
+          ? [
+              { action: "read", title: "Mark as read" },
+              { action: "mute", title: "Mute" },
+            ]
+          : [],
       };
 
       const showWindowNotification = () => {
@@ -817,7 +866,7 @@ export function useNotifications(userId?: string | number) {
         return showWindowNotification();
       }
     },
-    [preferences.enabled],
+    [preferences.enabled, preferences.vibrate],
   );
 
   useEffect(() => {
@@ -876,6 +925,7 @@ export function useNotifications(userId?: string | number) {
     playStartupTune,
 
     updatePreferences,
+    refreshPreferences,
 
     // NEW: WhatsApp-style PWA home-screen unread badge
     setAppBadge,

@@ -17,7 +17,10 @@ export interface IProfile extends Document {
     messages: boolean;
     groups: boolean;
     enabled: boolean;
+    vibrate: boolean;
     ringtone: string;
+    /** Chat keys (`direct-<id>` / `group-<id>`) the user muted from a notification. */
+    mutedChats: string[];
   };
 
   createdAt: Date;
@@ -51,7 +54,9 @@ const ProfileSchema = new Schema<IProfile>(
       messages: { type: Boolean, default: true },
       groups: { type: Boolean, default: true },
       enabled: { type: Boolean, default: true },
-      ringtone: { type: String, default: "chime" },
+      vibrate: { type: Boolean, default: true },
+      ringtone: { type: String, default: "whatsapp" },
+      mutedChats: { type: [String], default: [] },
     },
   },
   { timestamps: true }
