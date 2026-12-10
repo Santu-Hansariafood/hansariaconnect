@@ -52,6 +52,7 @@ import {
   invalidateApiCache,
 } from "@/lib/api/clientCache";
 import { queueMessageForSync } from "@/lib/offlineMessageQueue";
+import { optimizeImage } from "@/lib/optimizeImage";
 import type { TemplateActionButton } from "@/lib/templateActionButtons";
 import type { TemplateActionType } from "@/lib/templateActionButtons";
 
@@ -1280,7 +1281,9 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
 
     try {
       const formData = new FormData();
-      formData.append("file", file);
+      const uploadFile =
+        kind === "image" ? await optimizeImage(file, 1920, 0.82) : file;
+      formData.append("file", uploadFile);
       formData.append("kind", uploadKind);
 
       const res = await fetch("/api/upload", {
@@ -1298,7 +1301,7 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
         type: kind === "voice" ? "voice" : kind,
         mediaUrl: data.url,
         fileName: file.name,
-        fileSize: formatAttachmentSize(file.size),
+        fileSize: formatAttachmentSize(uploadFile.size),
       };
       if (trimmedCaption) payload.text = trimmedCaption;
       if (typeof duration === "number" && Number.isFinite(duration)) {

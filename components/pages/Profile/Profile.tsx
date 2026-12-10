@@ -14,6 +14,7 @@ import dynamic from "next/dynamic";
 import Image from "next/image";
 import Loading from "@/components/common/Loading/Loading";
 import LinkedDevices from "./LinkedDevices";
+import { optimizeImage } from "@/lib/optimizeImage";
 
 const Navbar = dynamic(() => import("@/components/common/Navbar/Navbar"));
 const MobileQrLoginScanner = dynamic(() => import("./MobileQrLoginScanner"), {
@@ -107,11 +108,12 @@ const Profile: React.FC<ProfileProps> = ({ user, theme, onLogout }) => {
     if (!file) return;
 
     const fd = new FormData();
-    fd.append("file", file);
 
     try {
       setIsUploading(true);
       setStatusMessage("");
+      const optimizedFile = await optimizeImage(file, 512, 0.8);
+      fd.append("file", optimizedFile);
 
       const res = await fetch("/api/upload", {
         method: "POST",
