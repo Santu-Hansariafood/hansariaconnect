@@ -14,19 +14,20 @@ import {
   getAuthRateLimitScopes,
 } from "@/lib/auth/authRateLimit";
 
-const ADMINS = new Set(["santude1997@gmail.com", "test@gmail.com"]);
-
 export async function POST(req: NextRequest): Promise<NextResponse> {
   try {
     const body = await req.json();
-    const email = String(body?.email || "")
-      .toLowerCase()
-      .trim();
+    const email =
+      typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
     const code = String(body?.code || "").trim();
-    if (!email || !ADMINS.has(email)) {
+    if (
+      !email ||
+      email.length > 254 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+    ) {
       return NextResponse.json(
-        { success: false, error: "Not allowed" },
-        { status: 403 },
+        { success: false, error: "Enter a valid admin email address." },
+        { status: 400 },
       );
     }
     if (!/^\d{6}$/.test(code)) {
@@ -57,6 +58,16 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       res.cookies.delete("admin_otp_session");
       return res;
     }
+    await connectDB();
+    const admin = await Admin.findOne({ email });
+    const isSuperPortal = /^super\./i.test(req.headers.get("host") || "");
+    if (!admin || (isSuperPortal && !admin.isSuperAdmin)) {
+      return NextResponse.json(
+        { success: false, error: "Incorrect or expired sign-in code." },
+        { status: 401 },
+      );
+    }
+
     const validCode = await consumeOtpChallenge(
       payload.challengeId,
       email,
@@ -65,17 +76,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     );
     if (!validCode) {
       return NextResponse.json(
-        { success: false, error: "Incorrect code" },
+        { success: false, error: "Incorrect or expired sign-in code." },
         { status: 401 },
-      );
-    }
-
-    await connectDB();
-    const admin = await Admin.findOne({ email });
-    if (!admin) {
-      return NextResponse.json(
-        { success: false, error: "Unauthorized" },
-        { status: 403 },
       );
     }
 
@@ -88,6 +90,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         userId: admin.userId,
         email: admin.email,
         isSuperAdmin: admin.isSuperAdmin,
+        authMethod: "email-otp",
       }),
       getAdminSessionCookieOptions(req),
     );

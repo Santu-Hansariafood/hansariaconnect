@@ -8,7 +8,6 @@ export interface AdminSession {
   userId: string;
   email: string;
   isSuperAdmin: boolean;
-  keyLogin?: boolean;
 }
 
 export async function getAdminSessionFromRequest(
@@ -21,7 +20,9 @@ export async function getAdminSessionFromRequest(
     typeof session.adminId !== "string" ||
     typeof session.userId !== "string" ||
     typeof session.email !== "string" ||
-    typeof session.isSuperAdmin !== "boolean"
+    typeof session.isSuperAdmin !== "boolean" ||
+    session.keyLogin ||
+    session.authMethod !== "email-otp"
   ) {
     return null;
   }
@@ -31,7 +32,6 @@ export async function getAdminSessionFromRequest(
     userId: session.userId,
     email: session.email,
     isSuperAdmin: session.isSuperAdmin,
-    keyLogin: session.keyLogin,
   };
 }
 
@@ -39,16 +39,6 @@ export async function requireAdmin(req: NextRequest) {
   const session = await getAdminSessionFromRequest(req);
   if (!session) {
     return { error: "Unauthorized", status: 401 };
-  }
-
-  if (session.keyLogin) {
-    const admin = {
-      _id: session.adminId,
-      userId: session.userId,
-      email: session.email,
-      isSuperAdmin: session.isSuperAdmin,
-    };
-    return { admin, session };
   }
 
   await connectDB();

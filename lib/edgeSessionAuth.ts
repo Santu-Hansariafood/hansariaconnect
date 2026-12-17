@@ -6,6 +6,7 @@ export interface EdgeAdminSession {
   email?: string;
   isSuperAdmin?: boolean;
   keyLogin?: boolean;
+  authMethod?: "email-otp";
   createdAt?: number;
   exp?: number;
 }
@@ -156,9 +157,7 @@ export async function getAdminSession(
     return null;
   }
 
-  if (session.keyLogin) {
-    return session;
-  }
+  if (session.keyLogin || session.authMethod !== "email-otp") return null;
 
   if (typeof session.adminId === "string" && session.adminId.trim()) {
     return session;

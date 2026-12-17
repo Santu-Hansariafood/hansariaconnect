@@ -1,10 +1,13 @@
-import { NextRequest, NextResponse, after } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { buildOtpEmailTemplate } from "@/lib/emailTemplates";
 import { connectDB } from "@/lib/db/db";
 import { mailFrom, sendMail } from "@/lib/mailer";
 import Admin from "@/models/admin/Admin";
 import { signAdminOtpSession, getAuthOtpCookieOptions } from "@/lib/sessionAuth";
-import { createOtpChallenge } from "@/lib/auth/otpChallenge";
+import {
+  createOtpChallenge,
+  invalidateOtpChallenge,
+} from "@/lib/auth/otpChallenge";
 import {
   consumeOtpSendCooldown,
   consumeAuthRateLimits,
@@ -12,18 +15,20 @@ import {
 } from "@/lib/auth/authRateLimit";
 
 export const runtime = "nodejs";
-const ADMINS = new Set(["santude1997@gmail.com", "test@gmail.com"]);
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
   try {
     const body = await req.json();
-    const email = String(body?.email || "")
-      .toLowerCase()
-      .trim();
-    if (!email || !ADMINS.has(email)) {
+    const email =
+      typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
+    if (
+      !email ||
+      email.length > 254 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+    ) {
       return NextResponse.json(
-        { success: false, error: "Not allowed" },
-        { status: 403 },
+        { success: false, error: "Enter a valid admin email address." },
+        { status: 400 },
       );
     }
 
@@ -40,13 +45,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     }
 
     await connectDB();
-    const admin = await Admin.findOne({ email });
-    if (!admin) {
-      return NextResponse.json(
-        { success: false, error: "Not allowed" },
-        { status: 403 },
-      );
-    }
+    const admin = await Admin.findOne({ email }).select(
+      "userId email isSuperAdmin",
+    );
+    const isSuperPortal = /^super\./i.test(req.headers.get("host") || "");
+    const canSignIn =
+      Boolean(admin) && (!isSuperPortal || admin?.isSuperAdmin === true);
 
     const cooldown = await consumeOtpSendCooldown(req, email);
     if (!cooldown.allowed) {
@@ -60,20 +64,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     }
 
     const { challengeId, otp } = await createOtpChallenge(email, "admin");
-    const template = buildOtpEmailTemplate("Administrator", otp, "admin");
-
-    const response = NextResponse.json({ success: true });
-    response.cookies.set(
-      "admin_otp_session",
-      await signAdminOtpSession({
-        challengeId,
-        exp: Date.now() + 5 * 60 * 1000,
-      }),
-      getAuthOtpCookieOptions(req),
-    );
-
-    // Reply first: the admin is waiting on this request, not on the mail server.
-    after(async () => {
+    if (canSignIn && admin) {
+      const template = buildOtpEmailTemplate(
+        admin.userId || "Administrator",
+        otp,
+        "admin",
+      );
       try {
         await sendMail({
           from: mailFrom(),
@@ -87,9 +83,30 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
           "[admin/request-otp] OTP email could not be sent:",
           error instanceof Error ? error.message : error,
         );
+        await invalidateOtpChallenge(challengeId);
+        return NextResponse.json(
+          {
+            success: false,
+            error: "We couldn't send your sign-in code right now. Please try again.",
+          },
+          { status: 503 },
+        );
       }
-    });
+    }
 
+    const response = NextResponse.json({
+      success: true,
+      message:
+        "If an eligible admin account is registered with this email, a sign-in code has been sent.",
+    });
+    response.cookies.set(
+      "admin_otp_session",
+      await signAdminOtpSession({
+        challengeId,
+        exp: Date.now() + 5 * 60 * 1000,
+      }),
+      getAuthOtpCookieOptions(req),
+    );
     return response;
   } catch (e: unknown) {
     return NextResponse.json(

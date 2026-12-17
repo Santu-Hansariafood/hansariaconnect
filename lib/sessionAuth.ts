@@ -57,6 +57,7 @@ export interface AdminSession {
   email?: string;
   isSuperAdmin?: boolean;
   keyLogin?: boolean;
+  authMethod?: "email-otp";
   createdAt?: number;
 }
 
@@ -418,8 +419,14 @@ export const verifyAdminSession = async (
   raw?: string,
 ): Promise<AdminSession | null> => {
   const session = await decodeSession<AdminSession & { exp?: number }>(raw);
-  if (!session || isSessionExpired(session.exp)) return null;
-  if (session.keyLogin) return session;
+  if (
+    !session ||
+    session.keyLogin ||
+    session.authMethod !== "email-otp" ||
+    isSessionExpired(session.exp)
+  ) {
+    return null;
+  }
   if (typeof session.adminId === "string" && session.adminId.trim())
     return session;
   return null;

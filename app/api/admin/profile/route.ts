@@ -22,7 +22,6 @@ export async function GET(req: NextRequest) {
 export async function PATCH(req: NextRequest) {
   const auth = await requireAdmin(req);
   if ("error" in auth) return NextResponse.json({ error: auth.error }, { status: auth.status });
-  if (auth.session.keyLogin) return NextResponse.json({ error: "Key sessions cannot edit a profile" }, { status: 403 });
   const body = await req.json();
   const email = body?.email === undefined ? undefined : String(body.email).trim().toLowerCase();
   const password = body?.password === undefined ? undefined : String(body.password);
