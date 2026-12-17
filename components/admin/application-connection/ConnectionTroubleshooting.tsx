@@ -67,8 +67,8 @@ export default function ConnectionTroubleshooting() {
         The example sends an in-app message, not SMS. It sends to one recipient
         using <code>POST /api/v1/messages/send</code>. To send to multiple
         recipients, use <code>POST /api/v1/messages/bulk</code> with a{" "}
-        <code>recipients</code> array; each recipient can be a chat account ID
-        or registered Indian mobile number. In the template test builder, choose
+        <code>recipients</code> array; use each registered Indian mobile number
+        (chat account IDs are also accepted). In the template test builder, choose
         one or multiple recipients and paste a comma- or newline-separated list.
         For personalized messages, include a separate <code>variables</code>{" "}
         object in each recipient entry. To use a saved template, create it in My

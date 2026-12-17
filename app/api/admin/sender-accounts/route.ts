@@ -44,7 +44,7 @@ export async function GET(req: NextRequest) {
           { createdByAdminId: null },
         ],
       },
-      "_id name createdByAdminId",
+      "_id name mobile createdByAdminId",
     )
       .sort({ name: 1, mobile: 1 })
       .lean();
@@ -60,6 +60,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       accounts: users.map((user) => ({
         id: String(user._id),
+        mobile: user.mobile,
         name:
           profileNames.get(String(user._id)) ||
           user.name ||

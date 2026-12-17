@@ -23,6 +23,7 @@ type AdminOption = {
 type SenderAccountOption = {
   id: string;
   name: string;
+  mobile: string;
   adminId: string;
 };
 
@@ -49,7 +50,7 @@ const requestTemplate = `curl -X POST "https://hfconnect.in/api/v1/messages/send
   -H "Content-Type: application/json" \\
   -d '{
     "fromUserId": "SENDER_CHAT_ACCOUNT_ID",
-    "toUserId": "REGISTERED_RECIPIENT_MOBILE_OR_CHAT_ACCOUNT_ID",
+    "toUserId": "REGISTERED_RECIPIENT_MOBILE",
     "text": "${sampleMessage}"
   }'`;
 
@@ -215,7 +216,7 @@ export default function ConnectionApiTest({
       .map((recipient) => recipient.trim())
       .filter(Boolean);
     if (!recipients.length) {
-      setError("Enter at least one recipient's mobile number or chat account ID.");
+      setError("Enter at least one recipient's registered mobile number.");
       return;
     }
     if (recipients.length > 10) {
@@ -446,19 +447,47 @@ export default function ConnectionApiTest({
           )}
         </label>
         <label className="grid gap-1 text-sm font-medium text-slate-700 dark:text-slate-200">
-          Recipient mobile numbers or chat account IDs
+          Add a registered recipient
+          <select
+            value=""
+            onChange={(event) => {
+              const mobile = event.target.value;
+              if (!mobile) return;
+              const currentRecipients = recipientInput
+                .split(/[\n,;]+/)
+                .map((recipient) => recipient.trim())
+                .filter(Boolean);
+              if (!currentRecipients.includes(mobile)) {
+                setRecipientInput([...currentRecipients, mobile].join(", "));
+              }
+            }}
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+          >
+            <option value="">Select a workspace mobile number</option>
+            {availableSenderAccounts.map((account) => (
+              <option key={account.id} value={account.mobile}>
+                {account.name} - {account.mobile}
+              </option>
+            ))}
+          </select>
+          <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
+            Selecting an account adds its mobile number to the recipient list.
+          </span>
+        </label>
+        <label className="grid gap-1 text-sm font-medium text-slate-700 dark:text-slate-200">
+          Recipient mobile numbers
           <textarea
             value={recipientInput}
             onChange={(event) => setRecipientInput(event.target.value)}
             rows={3}
             maxLength={400}
             className="rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-            placeholder={"Registered mobile or account ID, one per line"}
+            placeholder={"Registered mobile number, one per line"}
           />
           <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
-            Separate recipients with a new line, comma, or semicolon. Up to 10
-            per test. The API finds registered accounts automatically; new
-            recipients must be onboarded first.
+            Separate registered mobile numbers with a new line, comma, or
+            semicolon. Up to 10 per test. New recipients must be onboarded
+            first.
           </span>
         </label>
         <label className="grid gap-1 text-sm font-medium text-slate-700 dark:text-slate-200 sm:col-span-2">

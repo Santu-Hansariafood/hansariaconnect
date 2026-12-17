@@ -134,8 +134,9 @@ export default function CodeExamplePanel({
         <div>
           <h3 className="font-semibold text-slate-900 dark:text-slate-100">Copy your code</h3>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            Use an existing user&apos;s registered mobile number or account ID;
-            no re-registration is needed. Keep your API key on your server.
+            Use an existing user&apos;s registered mobile number; account IDs are
+            also accepted. No re-registration is needed. Keep your API key on
+            your server.
           </p>
         </div>
         <label className="flex items-center gap-2 text-sm font-medium text-slate-700 dark:text-slate-200">

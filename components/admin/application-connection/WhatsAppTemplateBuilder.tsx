@@ -123,7 +123,7 @@ export default function WhatsAppTemplateBuilder({
         adminId: template.adminId,
         templateName: template.name,
         language: activeLanguage,
-        toUserId: recipient.trim() || "RECIPIENT_CHAT_ACCOUNT_ID",
+        toUserId: recipient.trim() || "RECIPIENT_MOBILE",
         ...(senderUserId.trim() ? { fromUserId: senderUserId.trim() } : {}),
         variables: values,
       }
@@ -183,29 +183,29 @@ export default function WhatsAppTemplateBuilder({
       );
       const result = (await response.json().catch(() => null)) as {
         error?: string;
-        accounts?: Array<{ id: string }>;
+        accounts?: Array<{ mobile: string }>;
       } | null;
       if (!response.ok) {
         throw new Error(result?.error || "Failed to load workspace accounts.");
       }
 
-      const accountIds = (result?.accounts || [])
-        .map((account) => account.id)
+      const mobileNumbers = (result?.accounts || [])
+        .map((account) => account.mobile)
         .filter(Boolean);
-      if (!accountIds.length) {
+      if (!mobileNumbers.length) {
         throw new Error("No accounts are available in this workspace.");
       }
-      if (accountIds.length > 1000) {
+      if (mobileNumbers.length > 1000) {
         throw new Error(
-          `This workspace has ${accountIds.length} accounts. The API supports up to 1,000 recipients per message.`,
+          `This workspace has ${mobileNumbers.length} accounts. The API supports up to 1,000 recipients per message.`,
         );
       }
 
-      setRecipient(accountIds.join(", "));
+      setRecipient(mobileNumbers.join(", "));
       setRecipientMode("multiple");
       setSendResult({
         ok: true,
-        text: `Selected all ${accountIds.length} workspace accounts. Sending here delivers in-app chat messages, not carrier SMS.`,
+        text: `Selected the mobile numbers for all ${mobileNumbers.length} workspace accounts. Sending here delivers in-app chat messages, not carrier SMS.`,
       });
     } catch (error: unknown) {
       console.error("[admin] Failed to select all workspace accounts:", error);
@@ -228,8 +228,8 @@ export default function WhatsAppTemplateBuilder({
         ok: false,
         text:
           recipientMode === "single"
-            ? "Enter the recipient's mobile number or chat account ID."
-            : "Enter at least one recipient mobile number or chat account ID.",
+            ? "Enter the recipient's registered mobile number."
+            : "Enter at least one recipient's registered mobile number.",
       });
       return;
     }
@@ -492,8 +492,8 @@ export default function WhatsAppTemplateBuilder({
         <div className="grid content-start gap-1 text-sm font-medium text-slate-700 dark:text-slate-200">
           <span>
             {recipientMode === "single"
-              ? "Recipient mobile or chat account ID"
-              : `Recipient mobile numbers or chat account IDs (${recipients.length})`}
+              ? "Recipient mobile number"
+              : `Recipient mobile numbers (${recipients.length})`}
           </span>
           {recipientMode === "single" ? (
             <input
@@ -517,12 +517,12 @@ export default function WhatsAppTemplateBuilder({
             disabled={isLoadingRecipients || isSending}
             className="justify-self-start rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-wait disabled:opacity-60 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800"
           >
-            {isLoadingRecipients ? "Loading accounts..." : "Select all accounts"}
+            {isLoadingRecipients ? "Loading accounts..." : "Select all workspace mobile numbers"}
           </button>
           {recipientMode === "multiple" && (
             <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
-              Separate recipients with commas or new lines (up to 1,000).
-              Each number must belong to an existing HansariaConnect account.
+              Separate registered mobile numbers with commas or new lines (up
+              to 1,000). Each number must belong to an existing HansariaConnect account.
               Unregistered numbers cannot receive messages from this tool.
             </span>
           )}

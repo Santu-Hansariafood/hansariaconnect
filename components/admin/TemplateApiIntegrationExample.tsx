@@ -11,7 +11,6 @@ const LANGUAGES: CodeLanguage[] = ["curl", "JavaScript", "Python", "PHP"];
 const ENDPOINT = "https://hfconnect.in/api/v1/messages/send";
 const BULK_ENDPOINT = "https://hfconnect.in/api/v1/messages/bulk";
 const TEST_ENDPOINT = "https://hfconnect.in/api/v1/connection/test";
-const RECIPIENT_NUMBERS = ["919876543210", "919812345678"];
 
 const phpString = (value: string) =>
   `'${value.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
@@ -77,7 +76,7 @@ const createPostmanCollection = ({
       name: "Send to multiple numbers (bulk)",
       request: {
         description:
-          "Send to up to 1,000 unique registered recipients. Replace both sample numbers and provide each recipient's template variables. The request queues asynchronously; copy jobId from the response and use Check bulk job status.",
+          "Send to up to 1,000 unique registered recipients. Replace both mobile placeholders and provide each recipient's template variables. The request queues asynchronously; copy jobId from the response and use Check bulk job status.",
         method: "POST",
         header: [{ key: "Content-Type", value: "application/json" }],
         body: {
@@ -267,7 +266,7 @@ print(response.json())`,
 $payload = [
   "templateName" => ${phpString(template.name)},
   "toUserId" => "RECIPIENT_MOBILE",
-  "variables" => [${phpValues}]
+  "variables" => (object)[${phpValues}]
 ];
 
 $ch = curl_init("${ENDPOINT}");
@@ -284,60 +283,134 @@ curl_setopt_array($ch, [
 echo curl_exec($ch);`,
   };
 
-const bulkPayload = {
-  templateName: template.name,
-  recipients: RECIPIENT_NUMBERS.map((toUserId) => ({
-    toUserId,
-    language: template.defaultLanguage || "en",
-    variables: values,
-  })),
-};
-const bulkPayloadJson = JSON.stringify(bulkPayload, null, 2);
-const bulkPayloadShellJson = JSON.stringify(bulkPayload).replace(/'/g, "'\\''");
-const bulkPayloadPhp = phpString(JSON.stringify(bulkPayload));
+const bulkJavaScriptVariables = variableNames
+  .map(
+    (name) =>
+      `      ${JSON.stringify(name)}: contact[${JSON.stringify(name)}],`,
+  )
+  .join("\n");
+const bulkPythonVariables = variableNames
+  .map(
+    (name) =>
+      `                ${JSON.stringify(name)}: contact[${JSON.stringify(name)}],`,
+  )
+  .join("\n");
+const bulkPhpVariables = variableNames
+  .map(
+    (name) =>
+      `      ${phpString(name)} => $contact[${phpString(name)}],`,
+  )
+  .join("\n");
 const bulkSnippets: Record<CodeLanguage, string> = {
-  curl: `curl -X POST "${BULK_ENDPOINT}" \\
--H "Authorization: Bearer $HANSARIA_API_KEY" \\
--H "Content-Type: application/json" \\
--d '${bulkPayloadShellJson}'`,
-  JavaScript: `const payload = ${bulkPayloadJson};
+  curl: `# Generate this JSON from your app's current recipient records.
+# Each recipient needs toUserId (the registered mobile number) and variables.
+curl -X POST "${BULK_ENDPOINT}" \\
+  -H "Authorization: Bearer $HANSARIA_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d "$HANSARIA_BULK_PAYLOAD_JSON"`,
+  JavaScript: `// Replace this with a query to your application's recipient data.
+const contacts = await loadRecipientsFromYourApp();
+if (contacts.length === 0) throw new Error("No recipients found");
+if (contacts.length > 1000) throw new Error("Bulk sends allow up to 1,000 recipients");
+
+const payload = {
+  templateName: ${jsonName},
+  recipients: contacts.map((contact) => {
+    if (!contact.mobile) throw new Error("A recipient is missing a mobile number");
+    return {
+      toUserId: contact.mobile,
+      language: contact.language || ${JSON.stringify(template.defaultLanguage || "en")},
+      variables: {
+${bulkJavaScriptVariables}
+      }
+    };
+  })
+};
 
 const response = await fetch("${BULK_ENDPOINT}", {
-method: "POST",
-headers: {
-  Authorization: "Bearer " + process.env.HANSARIA_API_KEY,
-  "Content-Type": "application/json"
-},
-body: JSON.stringify(payload)
+  method: "POST",
+  headers: {
+    Authorization: "Bearer " + process.env.HANSARIA_API_KEY,
+    "Content-Type": "application/json"
+  },
+  body: JSON.stringify(payload)
 });
 
 const result = await response.json();
-if (!response.ok) throw new Error(result.error);
+if (!response.ok) throw new Error(result.error || "Bulk request failed");
 console.log("Job:", result.jobId, "Status:", result.statusUrl);`,
   Python: `import os
 import requests
 
+contacts = load_recipients_from_your_app()  # Replace with your app's database/API query.
+if not contacts:
+    raise ValueError("No recipients found")
+if len(contacts) > 1000:
+    raise ValueError("Bulk sends allow up to 1,000 recipients")
+
+recipients = []
+for contact in contacts:
+    mobile = contact.get("mobile")
+    if not mobile:
+        raise ValueError("A recipient is missing a mobile number")
+    recipients.append({
+        "toUserId": mobile,
+        "language": contact.get("language") or ${JSON.stringify(template.defaultLanguage || "en")},
+        "variables": {
+${bulkPythonVariables}
+        },
+    })
+
 response = requests.post(
   "${BULK_ENDPOINT}",
   headers={"Authorization": "Bearer " + os.environ["HANSARIA_API_KEY"]},
-  json=${bulkPayloadJson.replace(/^/gm, "    ")},
+  json={"templateName": ${jsonName}, "recipients": recipients},
   timeout=30,
 )
 response.raise_for_status()
-print(response.json())`,
+result = response.json()
+print("Job:", result["jobId"], "Status:", result["statusUrl"])`,
   PHP: `<?php
-$payload = json_decode(${bulkPayloadPhp}, true);
+$contacts = loadRecipientsFromYourApp(); // Replace with your app's database/API query.
+if (!$contacts) {
+  throw new RuntimeException("No recipients found");
+}
+if (count($contacts) > 1000) {
+  throw new RuntimeException("Bulk sends allow up to 1,000 recipients");
+}
+
+$recipients = array_map(function ($contact) {
+  if (empty($contact["mobile"])) {
+    throw new RuntimeException("A recipient is missing a mobile number");
+  }
+  return [
+    "toUserId" => $contact["mobile"],
+    "language" => $contact["language"] ?? ${phpString(template.defaultLanguage || "en")},
+    "variables" => (object)[
+${bulkPhpVariables}
+    ],
+  ];
+}, $contacts);
+
+$payload = [
+  "templateName" => ${phpString(template.name)},
+  "recipients" => $recipients,
+];
 $ch = curl_init("${BULK_ENDPOINT}");
 curl_setopt_array($ch, [
-CURLOPT_POST => true,
-CURLOPT_HTTPHEADER => [
-  "Authorization: Bearer " . getenv("HANSARIA_API_KEY"),
-  "Content-Type: application/json"
-],
-CURLOPT_POSTFIELDS => json_encode($payload),
-CURLOPT_RETURNTRANSFER => true
+  CURLOPT_POST => true,
+  CURLOPT_HTTPHEADER => [
+    "Authorization: Bearer " . getenv("HANSARIA_API_KEY"),
+    "Content-Type: application/json"
+  ],
+  CURLOPT_POSTFIELDS => json_encode($payload),
+  CURLOPT_RETURNTRANSFER => true
 ]);
-echo curl_exec($ch);`,
+$response = curl_exec($ch);
+if ($response === false) {
+  throw new RuntimeException(curl_error($ch));
+}
+echo $response;`,
 };
 const visibleSnippet =
   mode === "single" ? snippets[language] : bulkSnippets[language];
@@ -489,9 +562,13 @@ const copy = async (value: string, label: string) => {
             </p>
           ) : (
             <p className="mt-2 leading-5 text-slate-300">
-              Replace the sample numbers with registered HansariaConnect
-              accounts and provide the right <code>variables</code> for each
-              recipient. Bulk sends queue an asynchronous job and return a{" "}
+              Load contacts from your application&apos;s data source. The code
+              maps each contact&apos;s <code>mobile</code> to the recipient and
+              reads each template variable from that contact. Replace{" "}
+              <code>loadRecipientsFromYourApp()</code> with your database/API
+              query. For cURL, set <code>HANSARIA_BULK_PAYLOAD_JSON</code> to
+              the JSON body generated from those records. Bulk sends queue an
+              asynchronous job and return a{" "}
               <code>jobId</code> and <code>statusUrl</code>; keep the bulk
               worker running to process the job. Each request accepts up to
               1,000 recipients.
