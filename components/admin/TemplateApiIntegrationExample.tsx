@@ -18,12 +18,14 @@ const envValue = (value: string) => JSON.stringify(value);
 
 const createPostmanCollection = ({
   name,
+  templateId,
   adminId,
   senderUserId,
   defaultLanguage,
   variables,
 }: {
   name: string;
+  templateId: string;
   adminId: string;
   senderUserId?: string;
   defaultLanguage?: string;
@@ -35,7 +37,7 @@ const createPostmanCollection = ({
       "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
   },
   description:
-    "Incoming API integration: your app calls the HansariaConnect API with POST requests. Set the apiKey collection variable before use. Recipients must have registered HansariaConnect accounts; once registered, use the same mobile number or account ID for future messages without registering them again. The API key must be bound to a sender account; otherwise add fromUserId to send requests. Configure outgoing signed message webhooks in Admin > API keys.",
+    "Incoming API integration: your app calls the HansariaConnect API with POST requests. Set the apiKey collection variable before use. Requests use the exact template ID and workspace ID to avoid name ambiguity. Recipients must have registered HansariaConnect accounts. The API key must be bound to a sender account or include fromUserId. Configure outgoing signed message webhooks in Admin > API keys.",
   auth: {
     type: "bearer",
     bearer: [{ key: "token", value: "{{apiKey}}", type: "string" }],
@@ -45,7 +47,7 @@ const createPostmanCollection = ({
       name: "Test connection",
       request: {
         method: "GET",
-        url: `{{baseUrl}}/api/v1/connection/test?templateName=${encodeURIComponent(name)}&adminId=${encodeURIComponent(adminId)}${senderUserId ? `&senderUserId=${encodeURIComponent(senderUserId)}` : ""}`,
+        url: `{{baseUrl}}/api/v1/connection/test?templateId=${encodeURIComponent(templateId)}&adminId=${encodeURIComponent(adminId)}${senderUserId ? `&senderUserId=${encodeURIComponent(senderUserId)}` : ""}`,
       },
     },
     {
@@ -61,7 +63,7 @@ const createPostmanCollection = ({
             {
               adminId,
               ...(senderUserId ? { fromUserId: senderUserId } : {}),
-              templateName: name,
+              templateId,
               language: defaultLanguage || "en",
               toUserId: "RECIPIENT_MOBILE",
               variables: Object.fromEntries(
@@ -92,7 +94,7 @@ const createPostmanCollection = ({
             {
               adminId,
               ...(senderUserId ? { fromUserId: senderUserId } : {}),
-              templateName: name,
+              templateId,
               recipients: [
                 {
                   toUserId: "REPLACE_WITH_REGISTERED_MOBILE_1",
@@ -199,10 +201,9 @@ export default function TemplateApiIntegrationExample({
     .map(([name, value]) => `${phpString(name)} => ${phpString(value)}`)
     .join(", ");
 
-  const jsonName = JSON.stringify(template.name);
+  const jsonTemplateId = JSON.stringify(template._id);
   const jsonAdminId = JSON.stringify(template.adminId);
-  const shellJsonName = jsonName.replace(/'/g, "'\\''");
-  const encodedName = encodeURIComponent(template.name);
+  const encodedTemplateId = encodeURIComponent(template._id);
   const encodedAdminId = encodeURIComponent(template.adminId);
   const connectionValues = `HANSARIA_API_BASE_URL=https://hfconnect.in/api/v1
 HANSARIA_SEND_ENDPOINT=${ENDPOINT}
@@ -210,15 +211,17 @@ HANSARIA_BULK_ENDPOINT=${BULK_ENDPOINT}
 HANSARIA_API_URL=${mode === "single" ? ENDPOINT : BULK_ENDPOINT}
 HANSARIA_API_KEY=${envValue(apiKey || "YOUR_API_KEY")}
 ${senderUserId.trim() ? `HANSARIA_SENDER_USER_ID=${envValue(senderUserId.trim())}\n` : ""}HANSARIA_ADMIN_ID=${envValue(template.adminId)}
+HANSARIA_TEMPLATE_ID=${envValue(template._id)}
 HANSARIA_TEMPLATE_NAME=${envValue(template.name)}`;
 
   const testCommand = `curl -H "Authorization: Bearer $HANSARIA_API_KEY" "${TEST_ENDPOINT}"`;
   const encodedSenderUserId = encodeURIComponent(senderUserId.trim());
-  const testCommandWithTemplate = `curl -H "Authorization: Bearer $HANSARIA_API_KEY" "${TEST_ENDPOINT}?templateName=${encodedName}&adminId=${encodedAdminId}${senderUserId.trim() ? `&senderUserId=${encodedSenderUserId}` : ""}"`;
+  const testCommandWithTemplate = `curl -H "Authorization: Bearer $HANSARIA_API_KEY" "${TEST_ENDPOINT}?templateId=${encodedTemplateId}&adminId=${encodedAdminId}${senderUserId.trim() ? `&senderUserId=${encodedSenderUserId}` : ""}"`;
 
   const downloadPostmanCollection = () => {
     const collection = createPostmanCollection({
       name: template.name,
+      templateId: template._id,
       adminId: template.adminId,
       senderUserId: senderUserId.trim() || undefined,
       defaultLanguage: template.defaultLanguage,
@@ -247,7 +250,7 @@ HANSARIA_TEMPLATE_NAME=${envValue(template.name)}`;
   -H "Content-Type: application/json" \\
   -d '{
     "adminId": ${JSON.stringify(template.adminId)},
-${senderUserId.trim() ? `    "fromUserId": ${JSON.stringify(senderUserId.trim())},\n` : ""}    "templateName": ${shellJsonName},
+${senderUserId.trim() ? `    "fromUserId": ${JSON.stringify(senderUserId.trim())},\n` : ""}    "templateId": ${JSON.stringify(template._id)},
     "toUserId": "RECIPIENT_MOBILE",
     "variables": ${valuesJson}
   }'`,
@@ -260,7 +263,7 @@ ${senderUserId.trim() ? `    "fromUserId": ${JSON.stringify(senderUserId.trim())
   body: JSON.stringify({
     adminId: ${jsonAdminId},
     ...(process.env.HANSARIA_SENDER_USER_ID ? { fromUserId: process.env.HANSARIA_SENDER_USER_ID } : {}),
-    templateName: ${jsonName},
+    templateId: ${jsonTemplateId},
     toUserId: "RECIPIENT_MOBILE",
     variables: ${valuesJson}
   })
@@ -278,7 +281,7 @@ response = requests.post(
     json={
         "adminId": ${jsonAdminId},
         **({"fromUserId": os.environ["HANSARIA_SENDER_USER_ID"]} if os.getenv("HANSARIA_SENDER_USER_ID") else {}),
-        "templateName": ${jsonName},
+        "templateId": ${jsonTemplateId},
         "toUserId": "RECIPIENT_MOBILE",
         "variables": ${valuesJson},
     },
@@ -289,7 +292,7 @@ print(response.json())`,
     PHP: `<?php
 $payload = [
   "adminId" => ${phpString(template.adminId)},
-${senderUserId.trim() ? `  "fromUserId" => ${phpString(senderUserId.trim())},\n` : ""}  "templateName" => ${phpString(template.name)},
+${senderUserId.trim() ? `  "fromUserId" => ${phpString(senderUserId.trim())},\n` : ""}  "templateId" => ${phpString(template._id)},
   "toUserId" => "RECIPIENT_MOBILE",
   "variables" => (object)[${phpValues}]
 ];
@@ -341,7 +344,7 @@ if (contacts.length > 1000) throw new Error("Bulk sends allow up to 1,000 recipi
 const payload = {
   adminId: ${jsonAdminId},
   ...(process.env.HANSARIA_SENDER_USER_ID ? { fromUserId: process.env.HANSARIA_SENDER_USER_ID } : {}),
-  templateName: ${jsonName},
+  templateId: ${jsonTemplateId},
   recipients: contacts.map((contact) => {
     if (!contact.mobile) throw new Error("A recipient is missing a mobile number");
     return {
@@ -391,7 +394,7 @@ ${bulkPythonVariables}
 response = requests.post(
   "${BULK_ENDPOINT}",
   headers={"Authorization": "Bearer " + os.environ["HANSARIA_API_KEY"]},
-  json={"adminId": ${jsonAdminId}, **({"fromUserId": os.environ["HANSARIA_SENDER_USER_ID"]} if os.getenv("HANSARIA_SENDER_USER_ID") else {}), "templateName": ${jsonName}, "recipients": recipients},
+  json={"adminId": ${jsonAdminId}, **({"fromUserId": os.environ["HANSARIA_SENDER_USER_ID"]} if os.getenv("HANSARIA_SENDER_USER_ID") else {}), "templateId": ${jsonTemplateId}, "recipients": recipients},
   timeout=30,
 )
 response.raise_for_status()
@@ -421,7 +424,7 @@ ${bulkPhpVariables}
 
 $payload = [
   "adminId" => ${phpString(template.adminId)},
-${senderUserId.trim() ? `  "fromUserId" => ${phpString(senderUserId.trim())},\n` : ""}  "templateName" => ${phpString(template.name)},
+${senderUserId.trim() ? `  "fromUserId" => ${phpString(senderUserId.trim())},\n` : ""}  "templateId" => ${phpString(template._id)},
   "recipients" => $recipients,
 ];
 $ch = curl_init("${BULK_ENDPOINT}");
@@ -650,7 +653,7 @@ const copy = async (value: string, label: string) => {
             Copy test command
           </button>
           <p className="mt-3 leading-5 text-slate-300">
-            Recommended — add the template name to confirm the connection{" "}
+            Recommended — add the template ID and workspace ID to confirm the connection{" "}
             <em>and</em> the template in one call:
           </p>
           <pre className="mt-2 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-black/30 p-3">
@@ -667,9 +670,9 @@ const copy = async (value: string, label: string) => {
             Copy template test command
           </button>
           <p className="mt-1 leading-5 text-slate-300">
-            <code>template: ok</code> in the response means the name resolves to
-            a template in your key&apos;s workspace, so the same{" "}
-            <code>templateName</code> will send successfully.
+            <code>template: ok</code> in the response means the exact template
+            resolves in the selected workspace. The generated send requests
+            use that same template ID and workspace ID.
           </p>
           <p className="mt-1 leading-5 text-slate-300">
             Every response returns a <code>checks</code> object marking{" "}

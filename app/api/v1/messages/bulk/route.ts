@@ -356,7 +356,7 @@ export async function POST(req: NextRequest) {
         (recipient.language || recipientLanguages.get(toUserId) || "en").toLowerCase();
       const recipientTemplateText = savedTemplate
         ? joinTemplateParts(
-            savedTemplate.header,
+            savedTemplate.subject || savedTemplate.header,
             getLocalizedTemplateText(
               savedTemplate.body,
               savedTemplate.translations,
