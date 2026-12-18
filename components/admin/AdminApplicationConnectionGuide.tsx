@@ -1,6 +1,7 @@
 "use client";
 
 import ConnectionTroubleshooting from "./application-connection/ConnectionTroubleshooting";
+import InlineMessageCodeExample from "./application-connection/InlineMessageCodeExample";
 import SetupSteps from "./application-connection/SetupSteps";
 import WhatsAppTemplateBuilder from "./application-connection/WhatsAppTemplateBuilder";
 import WebhookSettings from "./WebhookSettings";
@@ -43,10 +44,10 @@ export default function AdminApplicationConnectionGuide({
       >
         <span className="flex flex-wrap items-center justify-between gap-3">
           <span>
-            Connect your application with a saved template
+            Connect your application
             <span className="mt-1 block text-sm font-normal text-slate-500 dark:text-slate-400">
-              Send messages with the API and receive message events through a
-              signed HTTPS webhook
+              Send inline messages or use saved templates, and receive message
+              events through a signed HTTPS webhook
             </span>
           </span>
           <span
@@ -67,6 +68,7 @@ export default function AdminApplicationConnectionGuide({
           onNavigate={onNavigate}
           onCreateApiKey={onCreateApiKey}
         />
+        <InlineMessageCodeExample isPlatformAdmin={isPlatformAdmin} />
         <WebhookSettings
           adminId={adminId}
           isPlatformAdmin={isPlatformAdmin}

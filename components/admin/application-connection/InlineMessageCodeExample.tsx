@@ -1,0 +1,383 @@
+"use client";
+
+import { useState } from "react";
+import { Copy, Eye, EyeOff } from "lucide-react";
+
+type CodeLanguage = "curl" | "JavaScript" | "Python" | "PHP";
+type SendMode = "single" | "bulk";
+
+const LANGUAGES: CodeLanguage[] = ["curl", "JavaScript", "Python", "PHP"];
+const SEND_ENDPOINT = "https://hfconnect.in/api/v1/messages/send";
+const BULK_ENDPOINT = "https://hfconnect.in/api/v1/messages/bulk";
+
+const phpString = (value: string) =>
+  `'${value.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
+const shellString = (value: string) =>
+  `'${value.replace(/'/g, "'\\''")}'`;
+
+export default function InlineMessageCodeExample({
+  isPlatformAdmin,
+}: {
+  isPlatformAdmin: boolean;
+}) {
+  const [message, setMessage] = useState("");
+  const [apiKey, setApiKey] = useState("");
+  const [senderUserId, setSenderUserId] = useState("");
+  const [showApiKey, setShowApiKey] = useState(false);
+  const [language, setLanguage] = useState<CodeLanguage>("JavaScript");
+  const [mode, setMode] = useState<SendMode>("single");
+  const [copyStatus, setCopyStatus] = useState("");
+
+  const apiKeyForEnvironment = apiKey.trim() || "YOUR_API_KEY";
+  const senderId = senderUserId.trim();
+  const settings = `HANSARIA_API_KEY=${apiKeyForEnvironment}
+${senderId ? `HANSARIA_SENDER_USER_ID=${senderId}\n` : ""}# Keep these values in your other app's server environment`;
+  const messageJson = JSON.stringify(message || "Your message text");
+  const messagePhp = phpString(message || "Your message text");
+  const senderField = senderId ? { fromUserId: senderId } : {};
+
+  const singleSnippets: Record<CodeLanguage, string> = {
+    curl: `curl -X POST "${SEND_ENDPOINT}" \\
+  -H "Authorization: Bearer $HANSARIA_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d ${shellString(
+    JSON.stringify(
+      {
+        toUserId: "RECIPIENT_MOBILE",
+        text: message || "Your message text",
+        ...senderField,
+      },
+      null,
+      2,
+    ),
+  )}`,
+    JavaScript: `const response = await fetch("${SEND_ENDPOINT}", {
+  method: "POST",
+  headers: {
+    Authorization: "Bearer " + process.env.HANSARIA_API_KEY,
+    "Content-Type": "application/json"
+  },
+  body: JSON.stringify({
+    toUserId: recipient.mobile,
+    text: ${messageJson}${senderId ? `,\n    fromUserId: ${JSON.stringify(senderId)}` : "\n    ...(process.env.HANSARIA_SENDER_USER_ID ? { fromUserId: process.env.HANSARIA_SENDER_USER_ID } : {})"}
+  })
+});
+
+const result = await response.json();
+if (!response.ok) {
+  throw new Error(result.error || \`Request failed: \${response.status}\`);
+}
+console.log("Message sent:", result.message);`,
+    Python: `import os
+import requests
+
+response = requests.post(
+    "${SEND_ENDPOINT}",
+    headers={"Authorization": "Bearer " + os.environ["HANSARIA_API_KEY"]},
+    json={
+        "toUserId": recipient["mobile"],
+        "text": ${messageJson},${senderId ? `\n        "fromUserId": ${JSON.stringify(senderId)},` : ""}
+    },
+    timeout=30,
+)
+
+if not response.ok:
+    raise RuntimeError(response.json().get("error", f"Request failed: {response.status_code}"))
+print("Message sent:", response.json()["message"])`,
+    PHP: `<?php
+$payload = [
+  "toUserId" => $recipient["mobile"],
+  "text" => ${messagePhp},${senderId ? `\n  "fromUserId" => ${phpString(senderId)},` : ""}
+];
+
+$ch = curl_init("${SEND_ENDPOINT}");
+curl_setopt_array($ch, [
+  CURLOPT_POST => true,
+  CURLOPT_HTTPHEADER => [
+    "Authorization: Bearer " . getenv("HANSARIA_API_KEY"),
+    "Content-Type: application/json"
+  ],
+  CURLOPT_POSTFIELDS => json_encode($payload),
+  CURLOPT_RETURNTRANSFER => true
+]);
+$body = curl_exec($ch);
+if ($body === false) {
+  throw new RuntimeException(curl_error($ch));
+}
+$status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+curl_close($ch);
+$result = json_decode($body, true);
+if ($status < 200 || $status >= 300) {
+  throw new RuntimeException($result["error"] ?? "Request failed: " . $status);
+}
+echo "Message sent";`,
+  };
+
+  const bulkSnippets: Record<CodeLanguage, string> = {
+    curl: `curl -X POST "${BULK_ENDPOINT}" \\
+  -H "Authorization: Bearer $HANSARIA_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d ${shellString(
+    JSON.stringify(
+      {
+        text: message || "Your message text",
+        recipients: [
+          { toUserId: "RECIPIENT_MOBILE_1" },
+          { toUserId: "RECIPIENT_MOBILE_2" },
+        ],
+        ...senderField,
+      },
+      null,
+      2,
+    ),
+  )}`,
+    JavaScript: `// Load recipients from your application's database/API.
+const contacts = await loadRecipientsFromYourApp();
+if (contacts.length === 0 || contacts.length > 1000) {
+  throw new Error("Provide between 1 and 1,000 recipients");
+}
+if (contacts.some((contact) => !contact.mobile)) {
+  throw new Error("Every recipient needs a mobile number");
+}
+const mobileNumbers = contacts.map((contact) => contact.mobile);
+if (new Set(mobileNumbers).size !== mobileNumbers.length) {
+  throw new Error("Recipient mobile numbers must be unique");
+}
+
+const response = await fetch("${BULK_ENDPOINT}", {
+  method: "POST",
+  headers: {
+    Authorization: "Bearer " + process.env.HANSARIA_API_KEY,
+    "Content-Type": "application/json"
+  },
+  body: JSON.stringify({
+    text: ${messageJson},
+    recipients: contacts.map((contact) => ({ toUserId: contact.mobile }))${senderId ? `,\n    fromUserId: ${JSON.stringify(senderId)}` : "\n    ...(process.env.HANSARIA_SENDER_USER_ID ? { fromUserId: process.env.HANSARIA_SENDER_USER_ID } : {})"}
+  })
+});
+
+const result = await response.json();
+if (!response.ok) {
+  throw new Error(result.error || \`Request failed: \${response.status}\`);
+}
+console.log("Queued:", result.queued, "Job:", result.jobId, "Status:", result.statusUrl);`,
+    Python: `import os
+import requests
+
+contacts = load_recipients_from_your_app()  # Replace with your app's database/API query.
+if not contacts or len(contacts) > 1000:
+    raise ValueError("Provide between 1 and 1,000 recipients")
+if any(not contact.get("mobile") for contact in contacts):
+    raise ValueError("Every recipient needs a mobile number")
+mobile_numbers = [contact["mobile"] for contact in contacts]
+if len(set(mobile_numbers)) != len(mobile_numbers):
+    raise ValueError("Recipient mobile numbers must be unique")
+
+response = requests.post(
+    "${BULK_ENDPOINT}",
+    headers={"Authorization": "Bearer " + os.environ["HANSARIA_API_KEY"]},
+    json={
+        "text": ${messageJson},
+        "recipients": [{"toUserId": contact["mobile"]} for contact in contacts],${senderId ? `\n        "fromUserId": ${JSON.stringify(senderId)},` : ""}
+    },
+    timeout=30,
+)
+response.raise_for_status()
+result = response.json()
+print("Queued:", result["queued"], "Job:", result["jobId"], "Status:", result["statusUrl"])`,
+    PHP: `<?php
+$contacts = loadRecipientsFromYourApp(); // Replace with your app's database/API query.
+if (!$contacts || count($contacts) > 1000) {
+  throw new RuntimeException("Provide between 1 and 1,000 recipients");
+}
+
+$recipients = [];
+$mobileNumbers = [];
+foreach ($contacts as $contact) {
+  if (empty($contact["mobile"])) {
+    throw new RuntimeException("Every recipient needs a mobile number");
+  }
+  $mobileNumbers[] = $contact["mobile"];
+  $recipients[] = ["toUserId" => $contact["mobile"]];
+}
+if (count(array_unique($mobileNumbers)) !== count($mobileNumbers)) {
+  throw new RuntimeException("Recipient mobile numbers must be unique");
+}
+
+$payload = [
+  "text" => ${messagePhp},
+  "recipients" => $recipients,${senderId ? `\n  "fromUserId" => ${phpString(senderId)},` : ""}
+];
+$ch = curl_init("${BULK_ENDPOINT}");
+curl_setopt_array($ch, [
+  CURLOPT_POST => true,
+  CURLOPT_HTTPHEADER => [
+    "Authorization: Bearer " . getenv("HANSARIA_API_KEY"),
+    "Content-Type: application/json"
+  ],
+  CURLOPT_POSTFIELDS => json_encode($payload),
+  CURLOPT_RETURNTRANSFER => true
+]);
+$body = curl_exec($ch);
+if ($body === false) {
+  throw new RuntimeException(curl_error($ch));
+}
+$status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+curl_close($ch);
+if ($status < 200 || $status >= 300) {
+  throw new RuntimeException("Bulk request failed: " . $body);
+}
+echo $body;`,
+  };
+
+  const snippet =
+    mode === "single" ? singleSnippets[language] : bulkSnippets[language];
+  const accent = isPlatformAdmin
+    ? "bg-indigo-700 hover:bg-indigo-600"
+    : "bg-emerald-700 hover:bg-emerald-600";
+
+  const copyText = async (value: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopyStatus(`${label} copied.`);
+    } catch {
+      setCopyStatus("Copy failed. Select the text and copy it manually.");
+    }
+  };
+
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900">
+      <h3 className="font-semibold text-slate-900 dark:text-slate-100">
+        Send inline text from another app (no template)
+      </h3>
+      <p className="mt-1 text-sm leading-6 text-slate-600 dark:text-slate-400">
+        Copy server-side code that sends your message text directly. Set{" "}
+        <code>toUserId</code> to the recipient&apos;s mobile field in your app.
+        This sends an in-app HansariaConnect message, not carrier SMS; each
+        number must belong to a registered HansariaConnect account.
+      </p>
+
+      <div className="mt-4 grid gap-3">
+        <label className="grid gap-1 text-sm font-medium text-slate-700 dark:text-slate-200">
+          Message text
+          <textarea
+            value={message}
+            onChange={(event) => setMessage(event.target.value)}
+            maxLength={10000}
+            rows={3}
+            placeholder="Write the message your other app should send"
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+          />
+        </label>
+        <label className="grid gap-1 text-sm font-medium text-slate-700 dark:text-slate-200">
+          API key
+          <span className="flex gap-2">
+            <input
+              type={showApiKey ? "text" : "password"}
+              autoComplete="off"
+              value={apiKey}
+              onChange={(event) => setApiKey(event.target.value.trim())}
+              placeholder="Paste your send-enabled API key"
+              className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+            />
+            <button
+              type="button"
+              onClick={() => setShowApiKey((visible) => !visible)}
+              aria-label={showApiKey ? "Hide API key" : "Show API key"}
+              aria-pressed={showApiKey}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700"
+            >
+              {showApiKey ? (
+                <EyeOff className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <Eye className="h-4 w-4" aria-hidden="true" />
+              )}
+              {showApiKey ? "Hide" : "Show"}
+            </button>
+          </span>
+        </label>
+        <label className="grid gap-1 text-sm font-medium text-slate-700 dark:text-slate-200">
+          Sender chat account ID
+          <input
+            value={senderUserId}
+            onChange={(event) => setSenderUserId(event.target.value.trim())}
+            placeholder="Optional if your API key is already bound to a sender"
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+          />
+        </label>
+      </div>
+
+      <pre className="mt-3 overflow-x-auto rounded-lg bg-slate-950 p-3 text-xs leading-5 text-slate-100">
+        <code>{settings}</code>
+      </pre>
+      <button
+        type="button"
+        onClick={() => copyText(settings, "API settings")}
+        className={`mt-2 inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold text-white ${accent}`}
+      >
+        <Copy className="h-4 w-4" aria-hidden="true" />
+        Copy API settings
+      </button>
+
+      <div className="mt-5 flex flex-wrap items-center gap-2">
+        {(["single", "bulk"] as const).map((option) => (
+          <button
+            key={option}
+            type="button"
+            onClick={() => setMode(option)}
+            aria-pressed={mode === option}
+            className={`rounded-full px-3 py-1.5 text-sm font-medium ${
+              mode === option
+                ? `${accent} text-white`
+                : "border border-slate-300 text-slate-700 dark:border-slate-700 dark:text-slate-200"
+            }`}
+          >
+            {option === "single" ? "Single recipient" : "Bulk (up to 1,000)"}
+          </button>
+        ))}
+        <label className="ml-auto flex items-center gap-2 text-sm font-medium text-slate-700 dark:text-slate-200">
+          Language
+          <select
+            value={language}
+            onChange={(event) => {
+              const value = event.target.value;
+              if (
+                value === "curl" ||
+                value === "JavaScript" ||
+                value === "Python" ||
+                value === "PHP"
+              ) {
+                setLanguage(value);
+              }
+            }}
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+          >
+            {LANGUAGES.map((item) => (
+              <option key={item}>{item}</option>
+            ))}
+          </select>
+        </label>
+        <button
+          type="button"
+          onClick={() => copyText(snippet, `${language} example`)}
+          disabled={!message.trim()}
+          className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:bg-slate-400 ${accent}`}
+        >
+          <Copy className="h-4 w-4" aria-hidden="true" />
+          Copy code
+        </button>
+      </div>
+      <pre className="mt-3 max-h-[28rem] overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-950 p-4 text-xs leading-5 text-slate-100">
+        <code>{snippet}</code>
+      </pre>
+      <p aria-live="polite" className="mt-2 text-sm text-slate-600 dark:text-slate-400">
+        {copyStatus}
+      </p>
+      <p className="mt-2 text-xs leading-5 text-slate-500 dark:text-slate-400">
+        Keep the API key in your other app&apos;s server environment; never put
+        it in browser code. Bulk sends are queued and return a job ID and status
+        URL.
+      </p>
+    </section>
+  );
+}

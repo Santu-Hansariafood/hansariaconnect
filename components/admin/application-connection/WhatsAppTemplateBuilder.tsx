@@ -317,15 +317,15 @@ export default function WhatsAppTemplateBuilder({
           Template message builder
         </h3>
         <p className="mt-1 text-sm leading-6 text-slate-600 dark:text-slate-400">
-          Create a template first. A template holds the header, body, footer,
-          and buttons your other app sends.
+          This builder is only for saved templates. To send inline text without
+          creating a template, use the integration code above.
         </p>
         <button
           type="button"
           onClick={onCreateTemplate}
           className={`mt-3 rounded-lg px-4 py-2 text-sm font-semibold text-white ${accentSolid}`}
         >
-          Open templates
+          Create optional template
         </button>
       </section>
     );
