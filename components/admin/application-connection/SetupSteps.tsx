@@ -35,18 +35,11 @@ export default function SetupSteps({
         </button>
       </li>
       <li className="rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800">
-        <p className="font-semibold text-slate-900 dark:text-slate-100">2. Choose your message content</p>
+        <p className="font-semibold text-slate-900 dark:text-slate-100">2. Use your app&apos;s message text</p>
         <p className="mt-1 text-sm leading-6 text-slate-600 dark:text-slate-400">
-          Saved templates are optional. Send inline text using the integration
-          code below, or create a reusable template with variables.
+          No template is needed. The integration code below sends the text
+          supplied by your other application directly.
         </p>
-        <button
-          type="button"
-          onClick={() => onNavigate("templates")}
-          className={`mt-2 text-sm font-semibold hover:underline ${linkColor}`}
-        >
-          Create optional template
-        </button>
       </li>
       <li className="rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800">
         <p className="font-semibold text-slate-900 dark:text-slate-100">

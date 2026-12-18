@@ -11,9 +11,9 @@ export default function ConnectionTroubleshooting() {
             Confirm it is active, not expired, and copied correctly.
           </li>
           <li>
-            Use an active API key created in the account that owns the template.
-            The API key alone authenticates the request; no admin login ID or
-            password is needed.
+            Use an active API key from the workspace you want to send from.
+            Inline messages do not need a saved template, admin login ID, or
+            password.
           </li>
           <li>
             Read the response&apos;s <code>error</code> field for details.
@@ -37,7 +37,8 @@ export default function ConnectionTroubleshooting() {
             a valid key alone returns <code>success: true</code>.
           </li>
           <li>
-            To confirm the connection <em>and</em> the template in one call, add
+            If you use saved templates, confirm the connection <em>and</em> a
+            template in one call by adding
             the template name you see in My templates:{" "}
             <code>?templateName=Order+Update</code>. The name is resolved inside
             the workspace that owns the key, so no workspace ID or internal
@@ -67,12 +68,12 @@ export default function ConnectionTroubleshooting() {
         The example sends an in-app message, not SMS. It sends to one recipient
         using <code>POST /api/v1/messages/send</code>. To send to multiple
         recipients, use <code>POST /api/v1/messages/bulk</code> with a{" "}
-        <code>recipients</code> array; use each registered Indian mobile number
-        (chat account IDs are also accepted). In the template test builder, choose
-        one or multiple recipients and paste a comma- or newline-separated list.
-        For personalized messages, include a separate <code>variables</code>{" "}
-        object in each recipient entry. To use a saved template, create it in My
-        templates and use <code>templateName</code> or <code>templateId</code>.
+        <code>recipients</code> array; use each recipient&apos;s registered
+        Indian mobile number (chat account IDs are also accepted). The single
+        request takes message text in <code>text</code>; a bulk request takes
+        shared message text in <code>text</code> and recipient numbers in{" "}
+        <code>recipients</code>. Saved templates are optional and only needed
+        for template-based messages.
       </p>
       <p className="text-sm leading-6 text-slate-600 dark:text-slate-400">
         Bulk sends return HTTP <code>202</code> with a <code>jobId</code> and{" "}

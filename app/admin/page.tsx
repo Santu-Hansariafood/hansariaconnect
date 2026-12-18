@@ -1685,7 +1685,6 @@ export default function AdminDashboard() {
                     _id,
                     userId,
                   }))}
-                  templates={templates}
                   onNavigate={setActiveTab}
                   onCreateApiKey={openCreateApiKey}
                 />

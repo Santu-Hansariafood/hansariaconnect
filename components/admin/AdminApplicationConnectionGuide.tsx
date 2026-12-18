@@ -3,18 +3,13 @@
 import ConnectionTroubleshooting from "./application-connection/ConnectionTroubleshooting";
 import InlineMessageCodeExample from "./application-connection/InlineMessageCodeExample";
 import SetupSteps from "./application-connection/SetupSteps";
-import WhatsAppTemplateBuilder from "./application-connection/WhatsAppTemplateBuilder";
 import WebhookSettings from "./WebhookSettings";
-import type {
-  BuilderTemplate,
-  DashboardTab,
-} from "./application-connection/types";
+import type { DashboardTab } from "./application-connection/types";
 
 type AdminApplicationConnectionGuideProps = {
   isPlatformAdmin: boolean;
   adminId: string;
   workspaces: { _id: string; userId: string }[];
-  templates: BuilderTemplate[];
   onNavigate: (tab: DashboardTab) => void;
   onCreateApiKey: () => void;
 };
@@ -23,7 +18,6 @@ export default function AdminApplicationConnectionGuide({
   isPlatformAdmin,
   adminId,
   workspaces,
-  templates,
   onNavigate,
   onCreateApiKey,
 }: AdminApplicationConnectionGuideProps) {
@@ -46,8 +40,8 @@ export default function AdminApplicationConnectionGuide({
           <span>
             Connect your application
             <span className="mt-1 block text-sm font-normal text-slate-500 dark:text-slate-400">
-              Send inline messages or use saved templates, and receive message
-              events through a signed HTTPS webhook
+              Copy single and bulk API samples, send inline text with your API
+              key, and receive message events through a signed HTTPS webhook
             </span>
           </span>
           <span
@@ -73,12 +67,6 @@ export default function AdminApplicationConnectionGuide({
           adminId={adminId}
           isPlatformAdmin={isPlatformAdmin}
           workspaces={workspaces}
-        />
-        <WhatsAppTemplateBuilder
-          adminId={adminId}
-          templates={templates}
-          isPlatformAdmin={isPlatformAdmin}
-          onCreateTemplate={() => onNavigate("templates")}
         />
         <p className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400">
           The API key lets your other application send messages. Configure the

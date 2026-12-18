@@ -248,7 +248,7 @@ echo $body;`,
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900">
       <h3 className="font-semibold text-slate-900 dark:text-slate-100">
-        Send inline text from another app (no template)
+        Sample integration code: send inline text (no template)
       </h3>
       <p className="mt-1 text-sm leading-6 text-slate-600 dark:text-slate-400">
         Copy server-side code that sends your message text directly. Set{" "}
