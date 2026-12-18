@@ -33,6 +33,5 @@ const OtpChallengeSchema = new Schema<IOtpChallenge>(
 
 OtpChallengeSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
-export default
-  mongoose.models.OtpChallenge ||
+export default mongoose.models.OtpChallenge ||
   mongoose.model<IOtpChallenge>("OtpChallenge", OtpChallengeSchema);

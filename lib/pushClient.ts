@@ -1,15 +1,9 @@
 const VAPID_PUBLIC_KEY = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || "";
 
-/**
- * Browser-side Web Push wiring. Keeps exactly one subscription per device and
- * mirrors it to the server so alerts can be delivered while the app is closed.
- */
-
 const urlBase64ToUint8Array = (base64: string) => {
   const padding = "=".repeat((4 - (base64.length % 4)) % 4);
   const normalized = (base64 + padding).replace(/-/g, "+").replace(/_/g, "/");
   const raw = window.atob(normalized);
-  // Backed by a plain ArrayBuffer so it satisfies PushManager's BufferSource.
   const output = new Uint8Array(new ArrayBuffer(raw.length));
 
   for (let index = 0; index < raw.length; index += 1) {
@@ -19,19 +13,8 @@ const urlBase64ToUint8Array = (base64: string) => {
   return output;
 };
 
-/** How long to wait for the app's service worker registration to go active. */
 const SERVICE_WORKER_WAIT_MS = 8000;
 
-/**
- * A subscription is bound to the VAPID key it was created with. If that key has
- * changed since (a rotated key, or a device that subscribed before the current
- * one was configured) the push service rejects every delivery to it, so the
- * subscription has to be replaced instead of reused — otherwise the device
- * stays silent while the server keeps signing pushes with the new key.
- *
- * When the browser does not expose the key, the subscription is kept rather
- * than churned on every check.
- */
 const subscriptionUsesKey = (
   subscription: PushSubscription,
   expected: Uint8Array,
@@ -59,11 +42,6 @@ const getRegistration = async (): Promise<ServiceWorkerRegistration | null> => {
     console.warn("[pushClient] getRegistration() failed:", error);
   }
 
-  /*
-   * Registration happens at app start, so a short wait covers the race. It must
-   * not wait forever though: if registration failed, `ready` never settles and
-   * every later attempt would be blocked behind it.
-   */
   return new Promise<ServiceWorkerRegistration | null>((resolve) => {
     const timer = setTimeout(() => resolve(null), SERVICE_WORKER_WAIT_MS);
 
@@ -109,7 +87,10 @@ const subscribe = async (): Promise<boolean> => {
   const applicationServerKey = urlBase64ToUint8Array(VAPID_PUBLIC_KEY);
   let subscription = await registration.pushManager.getSubscription();
 
-  if (subscription && !subscriptionUsesKey(subscription, applicationServerKey)) {
+  if (
+    subscription &&
+    !subscriptionUsesKey(subscription, applicationServerKey)
+  ) {
     console.warn(
       "[pushClient] Stored push subscription was created with a different VAPID key — replacing it so this device can be alerted again.",
     );
@@ -147,10 +128,7 @@ const subscribe = async (): Promise<boolean> => {
     backgroundPushEnabled?: boolean;
   } | null;
   if (!response.ok || result?.backgroundPushEnabled !== true) {
-    console.warn(
-      "[pushClient] Background push is not ready:",
-      response.status,
-    );
+    console.warn("[pushClient] Background push is not ready:", response.status);
     return false;
   }
 
@@ -159,7 +137,6 @@ const subscribe = async (): Promise<boolean> => {
 
 let inFlight: Promise<boolean> | null = null;
 
-/** Idempotent: safe to call on every mount, focus or permission grant. */
 export const ensurePushSubscription = (): Promise<boolean> => {
   if (!inFlight) {
     inFlight = subscribe()

@@ -65,6 +65,5 @@ const BulkMessageJobSchema = new Schema<IBulkMessageJob>(
 
 BulkMessageJobSchema.index({ status: 1, createdAt: 1 });
 
-export default
-  mongoose.models.BulkMessageJob ||
+export default mongoose.models.BulkMessageJob ||
   mongoose.model<IBulkMessageJob>("BulkMessageJob", BulkMessageJobSchema);

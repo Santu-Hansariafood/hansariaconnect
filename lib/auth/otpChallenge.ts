@@ -55,7 +55,9 @@ export async function createOtpChallenge(
   return { challengeId, otp, expiresAt };
 }
 
-export async function invalidateOtpChallenge(challengeId: string): Promise<void> {
+export async function invalidateOtpChallenge(
+  challengeId: string,
+): Promise<void> {
   if (!/^[a-f0-9]{32}$/i.test(challengeId)) {
     throw new Error("Invalid OTP challenge ID");
   }
@@ -92,10 +94,7 @@ export async function consumeOtpChallenge(
   if (!challenge) return false;
 
   const actualHash = Buffer.from(
-    hmacSha256Hex(
-      getOtpSecret(),
-      `${challengeId}:${otp}:${challenge.salt}`,
-    ),
+    hmacSha256Hex(getOtpSecret(), `${challengeId}:${otp}:${challenge.salt}`),
     "hex",
   );
   const expectedHash = Buffer.from(challenge.hash, "hex");

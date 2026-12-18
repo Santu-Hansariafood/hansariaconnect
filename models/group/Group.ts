@@ -1,25 +1,25 @@
-import mongoose, { Schema, Document, Types } from "mongoose"
+import mongoose, { Schema, Document, Types } from "mongoose";
 
-export type GroupRole = "admin" | "member"
+export type GroupRole = "admin" | "member";
 
 export interface IGroupMember {
-  userId: Types.ObjectId
-  mobile: string
-  role: GroupRole
-  addedBy?: Types.ObjectId
-  joinedAt: Date
+  userId: Types.ObjectId;
+  mobile: string;
+  role: GroupRole;
+  addedBy?: Types.ObjectId;
+  joinedAt: Date;
 }
 
 export interface IGroup extends Document {
-  name: string
-  avatar: string
-  createdBy: Types.ObjectId
-  members: IGroupMember[]
-  lastMessage?: string
-  lastMessageAt?: Date
-  archivedBy?: Types.ObjectId[]
-  createdAt: Date
-  updatedAt: Date
+  name: string;
+  avatar: string;
+  createdBy: Types.ObjectId;
+  members: IGroupMember[];
+  lastMessage?: string;
+  lastMessageAt?: Date;
+  archivedBy?: Types.ObjectId[];
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 const GroupMemberSchema = new Schema<IGroupMember>(
@@ -30,8 +30,8 @@ const GroupMemberSchema = new Schema<IGroupMember>(
     addedBy: { type: Schema.Types.ObjectId, ref: "User" },
     joinedAt: { type: Date, default: Date.now },
   },
-  { _id: false }
-)
+  { _id: false },
+);
 
 const GroupSchema = new Schema<IGroup>(
   {
@@ -43,12 +43,12 @@ const GroupSchema = new Schema<IGroup>(
     lastMessageAt: { type: Date },
     archivedBy: [{ type: Schema.Types.ObjectId, ref: "User" }],
   },
-  { timestamps: true }
-)
+  { timestamps: true },
+);
 
-GroupSchema.index({ "members.userId": 1 })
+GroupSchema.index({ "members.userId": 1 });
 
-const Group = mongoose.models.Group || mongoose.model<IGroup>("Group", GroupSchema)
+const Group =
+  mongoose.models.Group || mongoose.model<IGroup>("Group", GroupSchema);
 
-export default Group
-
+export default Group;

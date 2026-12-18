@@ -39,7 +39,11 @@ const AdminTemplateSchema = new Schema<IAdminTemplate>(
       type: [
         new Schema(
           {
-            type: { type: String, enum: ["call", "reply", "confirm"], required: true },
+            type: {
+              type: String,
+              enum: ["call", "reply", "confirm"],
+              required: true,
+            },
             label: { type: String, required: true, trim: true, maxlength: 30 },
             phoneNumber: { type: String, trim: true },
             replyText: { type: String, maxlength: 500 },

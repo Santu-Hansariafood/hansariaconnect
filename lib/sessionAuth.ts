@@ -28,12 +28,20 @@ export interface DeviceMetadata {
   ip?: string;
 }
 
-const getClientIp = (req: { headers?: { get?: (name: string) => string | null } }): string | undefined => {
+const getClientIp = (req: {
+  headers?: { get?: (name: string) => string | null };
+}): string | undefined => {
   const forwarded = req.headers?.get?.("x-forwarded-for") || "";
-  return (forwarded.split(",")[0]?.trim() || req.headers?.get?.("x-real-ip") || undefined);
+  return (
+    forwarded.split(",")[0]?.trim() ||
+    req.headers?.get?.("x-real-ip") ||
+    undefined
+  );
 };
 
-export const getDeviceMetadata = (req: { headers?: { get?: (name: string) => string | null } }): DeviceMetadata => {
+export const getDeviceMetadata = (req: {
+  headers?: { get?: (name: string) => string | null };
+}): DeviceMetadata => {
   const userAgent = req.headers?.get?.("user-agent") || "";
   const browserName = /Edg\//i.test(userAgent)
     ? "Microsoft Edge"
@@ -113,7 +121,9 @@ const decodeSession = async <T>(raw?: string): Promise<T | null> => {
 };
 
 type SessionRequestLike = {
-  cookies?: { get?: (name: string) => { value?: string } | undefined } | Record<string, unknown>;
+  cookies?:
+    | { get?: (name: string) => { value?: string } | undefined }
+    | Record<string, unknown>;
   headers?: {
     get?: (name: string) => string | null;
     cookie?: unknown;
@@ -151,14 +161,6 @@ export interface OtpSessionPayload {
   exp: number;
 }
 
-/*
- * `SameSite=Lax` (not `Strict`): an app installed to the Android home screen is
- * launched by the operating system, and on that first navigation the browser
- * treats the request as cross-site — a `Strict` cookie is withheld, so the
- * server sees no session and sends the user back to the login screen every time
- * the app is reopened. `Lax` still keeps the cookie off cross-site POSTs (the
- * requests that change state), so the CSRF protection that matters is intact.
- */
 export const userSessionCookieOptions = {
   httpOnly: true as const,
   secure: process.env.NODE_ENV === "production",
@@ -189,14 +191,6 @@ type SecureRequestLike = {
   url?: string;
 };
 
-/**
- * A cookie marked `Secure` is dropped by browsers whenever the page is served
- * over plain HTTP (localhost is the only exception), so a production build
- * reached over http never keeps its session and every authenticated request
- * looks anonymous. Decide from the actual request instead of NODE_ENV alone:
- * HTTPS deployments (including those behind a TLS-terminating proxy) still get
- * Secure cookies, while an http deployment can sign in.
- */
 const requestIsSecure = (req?: unknown): boolean => {
   if (req && typeof req === "object") {
     const request = req as SecureRequestLike;
@@ -220,11 +214,6 @@ export const getAdminSessionCookieOptions = (req?: unknown) => ({
 export const getUserSessionCookieOptions = (req?: unknown) => ({
   ...userSessionCookieOptions,
   secure: requestIsSecure(req),
-  /*
-   * Written together with `Max-Age`. An installed home-screen app is the most
-   * reliable about keeping a cookie that carries a real expiry date, which is
-   * what makes the 365-day session actually survive until the next open.
-   */
   expires: new Date(Date.now() + userSessionCookieOptions.maxAge * 1000),
 });
 
@@ -263,7 +252,9 @@ export const verifyUserSession = async (
   };
 };
 
-export const getUserSession = async (req: unknown): Promise<UserSession | null> => {
+export const getUserSession = async (
+  req: unknown,
+): Promise<UserSession | null> => {
   const raw = getCookieValue(req, "user_session");
   const session = await verifyUserSession(raw);
   if (!session) return null;
@@ -300,9 +291,10 @@ export const addUserSession = async (
   ip?: string,
 ): Promise<boolean> => {
   await connectDB();
-  const metadata: DeviceMetadata = typeof userAgentOrMetadata === "string"
-    ? { userAgent: userAgentOrMetadata, ip }
-    : userAgentOrMetadata || {};
+  const metadata: DeviceMetadata =
+    typeof userAgentOrMetadata === "string"
+      ? { userAgent: userAgentOrMetadata, ip }
+      : userAgentOrMetadata || {};
   const now = Date.now();
   const cutoff = now - userSessionCookieOptions.maxAge * 1000;
   await User.updateOne(
@@ -371,15 +363,18 @@ export const replaceUserSessions = async (
   ip?: string,
 ): Promise<string[]> => {
   await connectDB();
-  const metadata: DeviceMetadata = typeof userAgentOrMetadata === "string"
-    ? { userAgent: userAgentOrMetadata, ip }
-    : userAgentOrMetadata || {};
+  const metadata: DeviceMetadata =
+    typeof userAgentOrMetadata === "string"
+      ? { userAgent: userAgentOrMetadata, ip }
+      : userAgentOrMetadata || {};
   const now = Date.now();
   const existingUser = await User.findOneAndUpdate(
     { _id: userId },
     {
       $set: {
-        sessions: [{ sessionId, createdAt: now, lastActivityAt: now, ...metadata }],
+        sessions: [
+          { sessionId, createdAt: now, lastActivityAt: now, ...metadata },
+        ],
       },
     },
     { new: false },

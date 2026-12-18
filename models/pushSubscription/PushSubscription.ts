@@ -14,9 +14,12 @@ export interface IPushSubscription extends Document {
 
 const PushSubscriptionSchema = new Schema<IPushSubscription>(
   {
-    userId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
-    // One row per browser/device endpoint; re-subscribing the same device
-    // updates the existing row instead of piling up duplicates.
+    userId: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+      index: true,
+    },
     endpoint: { type: String, required: true, unique: true },
     keys: {
       p256dh: { type: String, required: true },

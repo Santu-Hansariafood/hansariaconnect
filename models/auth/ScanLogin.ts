@@ -21,6 +21,5 @@ const ScanLoginSchema = new Schema<IScanLogin>(
 
 ScanLoginSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
-export default
-  mongoose.models.ScanLogin ||
+export default mongoose.models.ScanLogin ||
   mongoose.model<IScanLogin>("ScanLogin", ScanLoginSchema);

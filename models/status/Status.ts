@@ -12,17 +12,21 @@ export interface IStatus extends Document {
 
 const StatusSchema = new Schema<IStatus>(
   {
-    userId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+    userId: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+      index: true,
+    },
     media: { type: String, required: true },
     type: { type: String, enum: ["image", "video"], required: true },
     views: [{ type: Schema.Types.ObjectId, ref: "User" }],
     expiresAt: { type: Date, required: true, index: true, expires: 0 },
   },
-  { timestamps: true }
+  { timestamps: true },
 );
 
 StatusSchema.index({ userId: 1, createdAt: -1 });
 
 export default mongoose.models.Status ||
   mongoose.model<IStatus>("Status", StatusSchema);
-

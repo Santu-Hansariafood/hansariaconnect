@@ -85,7 +85,8 @@ export async function consumeApiRateLimit(
       });
     }
 
-    if (!bucket) throw new Error("Rate-limit bucket update returned no document");
+    if (!bucket)
+      throw new Error("Rate-limit bucket update returned no document");
     const requestsRemaining = Math.max(0, requestLimit - bucket.requests);
     const messagesRemaining = Math.max(0, messageLimit - bucket.messages);
 
@@ -109,9 +110,15 @@ export function applyApiRateLimitHeaders(
   result: ApiRateLimitResult,
 ): void {
   headers.set("X-RateLimit-Request-Limit", String(result.requestLimit));
-  headers.set("X-RateLimit-Requests-Remaining", String(result.requestsRemaining));
+  headers.set(
+    "X-RateLimit-Requests-Remaining",
+    String(result.requestsRemaining),
+  );
   headers.set("X-RateLimit-Message-Limit", String(result.messageLimit));
-  headers.set("X-RateLimit-Messages-Remaining", String(result.messagesRemaining));
+  headers.set(
+    "X-RateLimit-Messages-Remaining",
+    String(result.messagesRemaining),
+  );
   headers.set("X-RateLimit-Reset", String(result.resetAt));
   if (!result.allowed) headers.set("Retry-After", String(result.retryAfter));
 }

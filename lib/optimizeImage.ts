@@ -43,7 +43,10 @@ export async function optimizeImage(
       lastModified: file.lastModified,
     });
   } catch (error) {
-    console.warn("Image optimization failed; uploading the original image.", error);
+    console.warn(
+      "Image optimization failed; uploading the original image.",
+      error,
+    );
     return file;
   } finally {
     bitmap?.close();

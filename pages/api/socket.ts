@@ -52,7 +52,16 @@ export const config = {
 
 const messagePayloadSchema = z.object({
   to: z.string().regex(/^[0-9a-fA-F]{24}$/),
-  type: z.enum(["text", "image", "video", "voice", "pdf", "excel", "link", "file"]),
+  type: z.enum([
+    "text",
+    "image",
+    "video",
+    "voice",
+    "pdf",
+    "excel",
+    "link",
+    "file",
+  ]),
   clientMessageId: z.string().min(1).max(100).optional(),
   text: z.string().max(10000).optional(),
   mediaUrl: z.string().max(2000).optional(),
@@ -140,7 +149,10 @@ const startPresenceSweep = async (io: ServerIO, httpServer: HTTPServer) => {
   server.presenceSweepTimer = timer;
 };
 
-const configuredOrigins = [process.env.NEXT_PUBLIC_APP_URL, "http://localhost:4000"]
+const configuredOrigins = [
+  process.env.NEXT_PUBLIC_APP_URL,
+  "http://localhost:4000",
+]
   .filter((origin): origin is string => Boolean(origin))
   .flatMap((origin) => {
     try {
@@ -148,8 +160,7 @@ const configuredOrigins = [process.env.NEXT_PUBLIC_APP_URL, "http://localhost:40
       return [
         url.origin,
         ...["admin", "super", "web"].map(
-          (subdomain) =>
-            `${url.protocol}//${subdomain}.${url.host}`,
+          (subdomain) => `${url.protocol}//${subdomain}.${url.host}`,
         ),
       ];
     } catch {
@@ -211,10 +222,7 @@ const getAdminNotificationUserId = async (
     : null;
 };
 
-async function handleSocketRequest(
-  req: NextApiRequest,
-  res: NextApiResponse,
-) {
+async function handleSocketRequest(req: NextApiRequest, res: NextApiResponse) {
   const httpServer = (res.socket as any)?.server as HTTPServer | undefined;
   if (!httpServer || typeof httpServer.on !== "function") {
     throw new Error(
@@ -248,9 +256,11 @@ async function handleSocketRequest(
 
     const readiness = configureSocketRedisAdapter(io);
     server.socketAdapterReady = readiness;
-    void readiness.then(() => startPresenceSweep(io, httpServer)).catch((error) => {
-      console.error("[Socket.IO] Could not start presence cleanup:", error);
-    });
+    void readiness
+      .then(() => startPresenceSweep(io, httpServer))
+      .catch((error) => {
+        console.error("[Socket.IO] Could not start presence cleanup:", error);
+      });
     void readiness.catch(() => {
       if (server.socketAdapterReady === readiness) {
         server.socketAdapterReady = null;
@@ -354,7 +364,9 @@ async function handleSocketRequest(
         } catch (error) {
           console.warn(
             "[Socket.IO] Connection authentication failed:",
-            error instanceof Error ? error.message : "Unknown authentication error",
+            error instanceof Error
+              ? error.message
+              : "Unknown authentication error",
           );
           next(new Error("Authentication failed"));
         }
@@ -371,11 +383,7 @@ async function handleSocketRequest(
           return;
         }
 
-        if (
-          socket.data.authenticatedAs !== "user" ||
-          !userId ||
-          !sessionId
-        ) {
+        if (socket.data.authenticatedAs !== "user" || !userId || !sessionId) {
           socket.disconnect(true);
           return;
         }
@@ -395,9 +403,7 @@ async function handleSocketRequest(
               $elemMatch: {
                 sessionId,
                 createdAt: {
-                  $gt:
-                    Date.now() -
-                    userSessionCookieOptions.maxAge * 1000,
+                  $gt: Date.now() - userSessionCookieOptions.maxAge * 1000,
                 },
               },
             },
@@ -406,7 +412,10 @@ async function handleSocketRequest(
         };
 
         socket.use((packet, next) => {
-          if (Date.now() - lastSessionCheckAt < SESSION_REVALIDATE_INTERVAL_MS) {
+          if (
+            Date.now() - lastSessionCheckAt <
+            SESSION_REVALIDATE_INTERVAL_MS
+          ) {
             next();
             return;
           }
@@ -562,13 +571,11 @@ async function handleSocketRequest(
             const data = parsedPayload.data;
             const to = data.to;
             const type = data.type;
-            if (
-              data.viewOnce &&
-              !["image", "video", "voice"].includes(type)
-            ) {
+            if (data.viewOnce && !["image", "video", "voice"].includes(type)) {
               return cb?.({
                 ok: false,
-                error: "View-once is only available for photos, videos, and voice notes",
+                error:
+                  "View-once is only available for photos, videos, and voice notes",
               });
             }
 
@@ -635,10 +642,7 @@ async function handleSocketRequest(
                   ),
                 });
               } catch (error: unknown) {
-                if (
-                  !data.clientMessageId ||
-                  !isDuplicateKeyError(error)
-                ) {
+                if (!data.clientMessageId || !isDuplicateKeyError(error)) {
                   throw error;
                 }
                 doc = await Message.findOne(messageQuery);
@@ -786,11 +790,12 @@ async function handleSocketRequest(
                 : status === "delivered"
                   ? ["sent", null]
                   : ["sent", null];
-            const updatedMessage = await Message.findOneAndUpdate(
-              { _id: id, status: { $in: transitionFrom } },
-              { $set: { status } },
-              { new: true },
-            ) ?? await Message.findById(id);
+            const updatedMessage =
+              (await Message.findOneAndUpdate(
+                { _id: id, status: { $in: transitionFrom } },
+                { $set: { status } },
+                { new: true },
+              )) ?? (await Message.findById(id));
 
             if (!updatedMessage) {
               return cb?.({ ok: false, error: "Message not found" });
@@ -828,66 +833,81 @@ async function handleSocketRequest(
           }
         });
 
-        socket.on("typing:start", async (payload: { peerId?: string; groupId?: string }) => {
-          try {
-            const peerId = String(payload?.peerId ?? "");
-            const groupId = String(payload?.groupId ?? "");
+        socket.on(
+          "typing:start",
+          async (payload: { peerId?: string; groupId?: string }) => {
+            try {
+              const peerId = String(payload?.peerId ?? "");
+              const groupId = String(payload?.groupId ?? "");
 
-            if (groupId && Types.ObjectId.isValid(groupId)) {
-              const memberIds = await getGroupMemberIds(groupId);
-              if (!memberIds || memberIds.length === 0) return;
-              io.to(memberIds)
-                .except(userId)
-                .emit("typing:start", { from: userId, groupId });
-              return;
+              if (groupId && Types.ObjectId.isValid(groupId)) {
+                const memberIds = await getGroupMemberIds(groupId);
+                if (!memberIds || memberIds.length === 0) return;
+                io.to(memberIds)
+                  .except(userId)
+                  .emit("typing:start", { from: userId, groupId });
+                return;
+              }
+
+              if (peerId && Types.ObjectId.isValid(peerId)) {
+                socket
+                  .to(peerId)
+                  .emit("typing:start", { from: userId, peerId });
+              }
+            } catch (error) {
+              console.warn(
+                "[Socket.IO] typing:start handler error:",
+                error instanceof Error ? error.message : error,
+              );
             }
+          },
+        );
 
-            if (peerId && Types.ObjectId.isValid(peerId)) {
-              socket.to(peerId).emit("typing:start", { from: userId, peerId });
+        socket.on(
+          "typing:stop",
+          async (payload: { peerId?: string; groupId?: string }) => {
+            try {
+              const peerId = String(payload?.peerId ?? "");
+              const groupId = String(payload?.groupId ?? "");
+
+              if (groupId && Types.ObjectId.isValid(groupId)) {
+                const memberIds = await getGroupMemberIds(groupId);
+                if (!memberIds || memberIds.length === 0) return;
+                io.to(memberIds)
+                  .except(userId)
+                  .emit("typing:stop", { from: userId, groupId });
+                return;
+              }
+
+              if (peerId && Types.ObjectId.isValid(peerId)) {
+                socket.to(peerId).emit("typing:stop", { from: userId, peerId });
+              }
+            } catch (error) {
+              console.warn(
+                "[Socket.IO] typing:stop handler error:",
+                error instanceof Error ? error.message : error,
+              );
             }
-          } catch (error) {
-            console.warn("[Socket.IO] typing:start handler error:", error instanceof Error ? error.message : error);
-          }
-        });
-
-        socket.on("typing:stop", async (payload: { peerId?: string; groupId?: string }) => {
-          try {
-            const peerId = String(payload?.peerId ?? "");
-            const groupId = String(payload?.groupId ?? "");
-
-            if (groupId && Types.ObjectId.isValid(groupId)) {
-              const memberIds = await getGroupMemberIds(groupId);
-              if (!memberIds || memberIds.length === 0) return;
-              io.to(memberIds)
-                .except(userId)
-                .emit("typing:stop", { from: userId, groupId });
-              return;
-            }
-
-            if (peerId && Types.ObjectId.isValid(peerId)) {
-              socket.to(peerId).emit("typing:stop", { from: userId, peerId });
-            }
-          } catch (error) {
-            console.warn("[Socket.IO] typing:stop handler error:", error instanceof Error ? error.message : error);
-          }
-        });
+          },
+        );
 
         socket.on("group:message:send", async (payload, cb) => {
           try {
             const parsedPayload = groupMessagePayloadSchema.safeParse(payload);
             if (!parsedPayload.success) {
-              return cb?.({ ok: false, error: "Invalid group message payload" });
+              return cb?.({
+                ok: false,
+                error: "Invalid group message payload",
+              });
             }
             const data = parsedPayload.data;
             const groupId = data.groupId;
             const type = data.type;
-            if (
-              data.viewOnce &&
-              !["image", "video", "voice"].includes(type)
-            ) {
+            if (data.viewOnce && !["image", "video", "voice"].includes(type)) {
               return cb?.({
                 ok: false,
-                error: "View-once is only available for photos, videos, and voice notes",
+                error:
+                  "View-once is only available for photos, videos, and voice notes",
               });
             }
 
@@ -933,10 +953,7 @@ async function handleSocketRequest(
                   ...messageQuery,
                   type,
                   viewOnce: data.viewOnce,
-                  text: encryptGroupMessageContent(
-                    groupIdStr,
-                    data.text ?? "",
-                  ),
+                  text: encryptGroupMessageContent(groupIdStr, data.text ?? ""),
                   mediaUrl: encryptGroupMessageContent(
                     groupIdStr,
                     data.mediaUrl ?? "",
@@ -960,10 +977,7 @@ async function handleSocketRequest(
                   ),
                 });
               } catch (error: unknown) {
-                if (
-                  !data.clientMessageId ||
-                  !isDuplicateKeyError(error)
-                ) {
+                if (!data.clientMessageId || !isDuplicateKeyError(error)) {
                   throw error;
                 }
                 msg = await GroupMessage.findOne(messageQuery);
@@ -1045,7 +1059,11 @@ async function handleSocketRequest(
                 presenceRedis.zrem(socketKey, socket.id),
                 presenceRedis.zrem(activeSocketsKey(userId), socket.id),
               ]);
-              await presenceRedis.zremrangebyscore(socketKey, "-inf", Date.now());
+              await presenceRedis.zremrangebyscore(
+                socketKey,
+                "-inf",
+                Date.now(),
+              );
               const remaining = await presenceRedis.zrange(
                 socketKey,
                 "0",
@@ -1055,7 +1073,9 @@ async function handleSocketRequest(
               const expiryScores = remaining
                 .filter((_, index) => index % 2 === 1)
                 .map(Number);
-              hasConnections = expiryScores.some((expiry) => expiry > Date.now());
+              hasConnections = expiryScores.some(
+                (expiry) => expiry > Date.now(),
+              );
               if (!hasConnections) {
                 await Promise.all([
                   presenceRedis.del(socketKey),
@@ -1070,7 +1090,10 @@ async function handleSocketRequest(
               }
             }
           } catch (error) {
-            console.error("[Socket.IO] Failed to update shared presence:", error);
+            console.error(
+              "[Socket.IO] Failed to update shared presence:",
+              error,
+            );
           }
 
           if (!hasConnections && Types.ObjectId.isValid(userId)) {

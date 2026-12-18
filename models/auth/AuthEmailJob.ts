@@ -34,6 +34,5 @@ const AuthEmailJobSchema = new Schema<IAuthEmailJob>(
 AuthEmailJobSchema.index({ status: 1, availableAt: 1, createdAt: 1 });
 AuthEmailJobSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
-export default
-  mongoose.models.AuthEmailJob ||
+export default mongoose.models.AuthEmailJob ||
   mongoose.model<IAuthEmailJob>("AuthEmailJob", AuthEmailJobSchema);

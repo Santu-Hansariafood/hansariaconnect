@@ -57,7 +57,9 @@ export async function consumeAuthRateLimits(
     if (isRedisEnabled()) {
       const redis = await getRedis();
       if (!redis) {
-        throw new Error("Configured Redis is unavailable for auth rate limiting");
+        throw new Error(
+          "Configured Redis is unavailable for auth rate limiting",
+        );
       }
 
       const keys: string[] = [];
@@ -72,10 +74,7 @@ export async function consumeAuthRateLimits(
         args.push(
           policy.limit,
           windowMs * 2,
-          Math.max(
-            1,
-            Math.ceil((windowStart + windowMs - now) / 1000),
-          ),
+          Math.max(1, Math.ceil((windowStart + windowMs - now) / 1000)),
         );
       }
 
@@ -104,9 +103,7 @@ export async function consumeAuthRateLimits(
     for (const policy of policies) {
       const windowMs = policy.windowSeconds * 1000;
       const windowStart = Math.floor(now / windowMs) * windowMs;
-      const scopeHash = createHash("sha256")
-        .update(policy.scope)
-        .digest("hex");
+      const scopeHash = createHash("sha256").update(policy.scope).digest("hex");
       const bucketId = `auth:${action}:${scopeHash}:${windowStart}`;
       const update = {
         $inc: { requests: 1 },

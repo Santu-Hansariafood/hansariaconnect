@@ -16,16 +16,13 @@ const matchesStoredHash = async (
   const [salt, storedHash] = storedKey.split(".");
   if (!salt || !storedHash) return false;
 
-  const hash = (
-    await pbkdf2(rawKey, salt, 100000, 64, "sha512")
-  ).toString("hex");
+  const hash = (await pbkdf2(rawKey, salt, 100000, 64, "sha512")).toString(
+    "hex",
+  );
 
   return (
     hash.length === storedHash.length &&
-    timingSafeEqual(
-      Buffer.from(hash, "hex"),
-      Buffer.from(storedHash, "hex"),
-    )
+    timingSafeEqual(Buffer.from(hash, "hex"), Buffer.from(storedHash, "hex"))
   );
 };
 
@@ -60,9 +57,7 @@ function recordApiKeyUse(apiKey: IApiKey): void {
   });
 }
 
-type ApiKeyAuthResult =
-  | { error: string; status: number }
-  | { apiKey: IApiKey };
+type ApiKeyAuthResult = { error: string; status: number } | { apiKey: IApiKey };
 
 export async function validateApiKey(
   req: NextRequest,
@@ -79,24 +74,19 @@ export async function validateApiKey(
   const keyLookup = digestHex("SHA-256", rawKey);
   let matchedKey: IApiKey | null = null;
 
-  // Single indexed lookup instead of running PBKDF2 against every active key.
   const indexedKey = await ApiKey.findOne({ keyLookup, isActive: true });
   if (indexedKey && (await matchesStoredHash(indexedKey.key, rawKey))) {
     matchedKey = indexedKey;
   }
 
   if (!matchedKey) {
-    // Keys created before keyLookup existed are migrated the first time they work.
     const legacyKeys = await ApiKey.find({
       isActive: true,
       keyLookup: { $exists: false },
     });
     for (const candidate of legacyKeys) {
       if (await matchesStoredHash(candidate.key, rawKey)) {
-        await ApiKey.updateOne(
-          { _id: candidate._id },
-          { $set: { keyLookup } },
-        );
+        await ApiKey.updateOne({ _id: candidate._id }, { $set: { keyLookup } });
         matchedKey = candidate;
         break;
       }

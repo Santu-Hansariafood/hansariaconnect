@@ -69,7 +69,10 @@ export function applyApiCors(
 
   if (allowedOrigins.length > 0) {
     const varyValues =
-      headers.get("Vary")?.split(",").map((value) => value.trim()) ?? [];
+      headers
+        .get("Vary")
+        ?.split(",")
+        .map((value) => value.trim()) ?? [];
     if (
       !varyValues.includes("*") &&
       !varyValues.some((value) => value.toLowerCase() === "origin")
@@ -83,7 +86,6 @@ export function applyApiCors(
   }
 }
 
-/** Answers the browser preflight so cross-origin callers never see a 405. */
 export function apiPreflightResponse(
   requestOrigin: string | null,
 ): NextResponse {

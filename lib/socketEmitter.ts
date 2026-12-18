@@ -305,10 +305,7 @@ const truncatePreview = (value: string) =>
     : value;
 
 const buildPreview = (
-  message: Pick<
-    DecryptedMessage,
-    "type" | "text" | "fileName" | "linkTitle"
-  >,
+  message: Pick<DecryptedMessage, "type" | "text" | "fileName" | "linkTitle">,
 ): string => {
   const caption = (message.text || "").trim();
   const withCaption = (label: string) =>

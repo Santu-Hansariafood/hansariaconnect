@@ -1,15 +1,3 @@
-/*
- * Server-only guard.
- *
- * This used to be `import "server-only"`, but that package resolves to a module
- * that throws unless the bundler applies the `react-server` export condition.
- * That condition is applied to the App Router layer but NOT to the Pages Router
- * layer, so `pages/api/socket.ts` (which needs these helpers) failed to load
- * with "This module cannot be imported from a Client Component module" and
- * returned HTTP 500 — which silently killed the whole realtime channel.
- * An explicit runtime check keeps the same protection without depending on the
- * bundler's export conditions.
- */
 if (typeof window !== "undefined") {
   throw new Error("lib/crypto must only be imported on the server");
 }
@@ -100,7 +88,10 @@ const encryptAuthenticated = (key: Buffer, plaintext: string): string => {
   return `v2:${iv.toString("base64")}:${tag.toString("base64")}:${encrypted.toString("base64")}`;
 };
 
-const decryptAuthenticated = (key: Buffer, ciphertext: string): string | null => {
+const decryptAuthenticated = (
+  key: Buffer,
+  ciphertext: string,
+): string | null => {
   const [, ivPart, tagPart, encryptedPart] = ciphertext.split(":");
   if (!ivPart || !tagPart || !encryptedPart) return null;
 
@@ -165,7 +156,10 @@ export function encryptBulkMessageJobPayload(
   jobId: string,
   plaintext: string,
 ): string {
-  return encryptAuthenticated(deriveKey(`bulk-message-job:${jobId}`), plaintext);
+  return encryptAuthenticated(
+    deriveKey(`bulk-message-job:${jobId}`),
+    plaintext,
+  );
 }
 
 export function decryptBulkMessageJobPayload(

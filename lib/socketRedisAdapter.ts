@@ -76,7 +76,9 @@ const waitUntilReady = (client: Redis, timeoutMs: number) =>
     };
     const onEnd = () => {
       cleanup();
-      reject(new Error("Socket.IO Redis connection ended before becoming ready"));
+      reject(
+        new Error("Socket.IO Redis connection ended before becoming ready"),
+      );
     };
     const cleanup = () => {
       clearTimeout(timeout);
@@ -108,7 +110,10 @@ const connectClients = async (): Promise<RedisClients | null> => {
         console.error("[Socket.IO] Redis subscriber error:", error.message),
       );
       eventSubscriber.on("error", (error) =>
-        console.error("[Socket.IO] Redis event subscriber error:", error.message),
+        console.error(
+          "[Socket.IO] Redis event subscriber error:",
+          error.message,
+        ),
       );
 
       try {
@@ -138,9 +143,7 @@ const connectClients = async (): Promise<RedisClients | null> => {
   return state.promise;
 };
 
-export async function configureSocketRedisAdapter(
-  io: Server,
-): Promise<void> {
+export async function configureSocketRedisAdapter(io: Server): Promise<void> {
   const clients = await connectClients();
   if (!clients || configuredServers.has(io)) return;
 

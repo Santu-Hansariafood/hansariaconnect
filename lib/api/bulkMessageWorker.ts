@@ -86,7 +86,9 @@ async function emitMessageFromWorker(
     },
   );
   if (!response.ok) {
-    throw new Error(`Worker event delivery failed with HTTP ${response.status}`);
+    throw new Error(
+      `Worker event delivery failed with HTTP ${response.status}`,
+    );
   }
 }
 
@@ -123,7 +125,9 @@ export async function processNextBulkMessageRecipient(): Promise<boolean> {
       ),
     );
     if (payload.length !== job.recipients.length) {
-      throw new Error("Bulk message job recipient count does not match payload");
+      throw new Error(
+        "Bulk message job recipient count does not match payload",
+      );
     }
   } catch (error: unknown) {
     const alreadySent = job.recipients.some(
@@ -145,7 +149,11 @@ export async function processNextBulkMessageRecipient(): Promise<boolean> {
         },
         $unset: { leaseUntil: 1, payload: 1 },
       },
-      { arrayFilters: [{ "recipient.status": { $in: ["pending", "processing"] } }] },
+      {
+        arrayFilters: [
+          { "recipient.status": { $in: ["pending", "processing"] } },
+        ],
+      },
     );
     return true;
   }
@@ -279,10 +287,8 @@ export async function processNextBulkMessageRecipient(): Promise<boolean> {
 
       const senderObjectId = new Types.ObjectId(senderId);
       const recipientObjectId = new Types.ObjectId(toUserId);
-      const userA =
-        senderId < toUserId ? senderObjectId : recipientObjectId;
-      const userB =
-        senderId < toUserId ? recipientObjectId : senderObjectId;
+      const userA = senderId < toUserId ? senderObjectId : recipientObjectId;
+      const userB = senderId < toUserId ? recipientObjectId : senderObjectId;
       try {
         await Conversation.findOneAndUpdate(
           { userA, userB },
@@ -394,9 +400,9 @@ export async function processNextBulkMessageRecipient(): Promise<boolean> {
 
   await Promise.all(recipientIndices.map(processRecipient));
 
-  const updatedJob: IBulkMessageJob | null = await BulkMessageJob.findById(job._id).select(
-    "recipients",
-  );
+  const updatedJob: IBulkMessageJob | null = await BulkMessageJob.findById(
+    job._id,
+  ).select("recipients");
   if (updatedJob) {
     const sent = updatedJob.recipients.filter(
       (item) => item.status === "sent",
@@ -419,13 +425,10 @@ export async function processNextBulkMessageRecipient(): Promise<boolean> {
       );
     } else {
       const currentTime = new Date();
-      const nextEligibleAt = pending.reduce(
-        (earliest, item) => {
-          const eligibleAt = item.nextAttemptAt || currentTime;
-          return eligibleAt < earliest ? eligibleAt : earliest;
-        },
-        pending[0].nextAttemptAt || currentTime,
-      );
+      const nextEligibleAt = pending.reduce((earliest, item) => {
+        const eligibleAt = item.nextAttemptAt || currentTime;
+        return eligibleAt < earliest ? eligibleAt : earliest;
+      }, pending[0].nextAttemptAt || currentTime);
       await BulkMessageJob.updateOne(
         { _id: job._id },
         { $set: { leaseUntil: nextEligibleAt } },

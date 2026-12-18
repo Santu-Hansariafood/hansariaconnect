@@ -6,9 +6,7 @@ const harmfulWords: string[] = harmfulWordsJson.words;
 export const detectHarmfulWords = (text: string) => {
   const tokens = text.toLowerCase().split(/\W+/);
 
-  const found = harmfulWords.filter((hw) =>
-    tokens.includes(hw.toLowerCase())
-  );
+  const found = harmfulWords.filter((hw) => tokens.includes(hw.toLowerCase()));
 
   return {
     hasWarning: found.length > 0,
@@ -140,7 +138,7 @@ export const formatRichText = (txt: string) => {
         parts.push(
           <span key={`strike-${i}`} className="line-through opacity-70">
             {content}
-          </span>
+          </span>,
         );
         break;
 
@@ -151,7 +149,7 @@ export const formatRichText = (txt: string) => {
             className="px-1 py-0.5 bg-gray-200 text-gray-800 rounded"
           >
             {content}
-          </code>
+          </code>,
         );
         break;
 
@@ -159,14 +157,12 @@ export const formatRichText = (txt: string) => {
         parts.push(
           <span key={`mention-${i}`} className="text-blue-600 font-medium">
             {content}
-          </span>
+          </span>,
         );
         break;
 
       case "link":
-        const safe = content.startsWith("http")
-          ? content
-          : `http://${content}`;
+        const safe = content.startsWith("http") ? content : `http://${content}`;
         parts.push(
           <a
             key={`link-${i}`}
@@ -176,7 +172,7 @@ export const formatRichText = (txt: string) => {
             className="underline text-blue-600"
           >
             {content}
-          </a>
+          </a>,
         );
         break;
     }

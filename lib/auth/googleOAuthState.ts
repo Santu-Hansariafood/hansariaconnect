@@ -54,10 +54,7 @@ export const verifyGoogleOAuthState = (
   if (separator < 1) return null;
   const encodedPayload = value.slice(0, separator);
   const providedSignature = value.slice(separator + 1);
-  const expectedSignature = hmacSha256Hex(
-    getSigningSecret(),
-    encodedPayload,
-  );
+  const expectedSignature = hmacSha256Hex(getSigningSecret(), encodedPayload);
   if (!signaturesMatch(providedSignature, expectedSignature)) return null;
 
   try {

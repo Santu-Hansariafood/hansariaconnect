@@ -19,7 +19,6 @@ export interface IProfile extends Document {
     enabled: boolean;
     vibrate: boolean;
     ringtone: string;
-    /** Chat keys (`direct-<id>` / `group-<id>`) the user muted from a notification. */
     mutedChats: string[];
   };
 
@@ -59,7 +58,7 @@ const ProfileSchema = new Schema<IProfile>(
       mutedChats: { type: [String], default: [] },
     },
   },
-  { timestamps: true }
+  { timestamps: true },
 );
 
 export default mongoose.models.Profile ||

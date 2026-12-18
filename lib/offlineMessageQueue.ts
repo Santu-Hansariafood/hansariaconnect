@@ -40,7 +40,10 @@ const openQueueDatabase = (): Promise<IDBDatabase> =>
       }
     };
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error || new Error("Could not open offline message storage"));
+    request.onerror = () =>
+      reject(
+        request.error || new Error("Could not open offline message storage"),
+      );
   });
 
 const getQueuedMessages = async (userId: string): Promise<QueuedMessage[]> => {
@@ -69,9 +72,13 @@ const removeQueuedMessage = async (clientMessageId: string): Promise<void> => {
       transaction.objectStore(STORE_NAME).delete(clientMessageId);
       transaction.oncomplete = () => resolve();
       transaction.onerror = () =>
-        reject(transaction.error || new Error("Could not remove queued message"));
+        reject(
+          transaction.error || new Error("Could not remove queued message"),
+        );
       transaction.onabort = () =>
-        reject(transaction.error || new Error("Could not remove queued message"));
+        reject(
+          transaction.error || new Error("Could not remove queued message"),
+        );
     });
   } finally {
     database.close();
@@ -95,9 +102,13 @@ export const queueMessageForSync = async (
       transaction.objectStore(STORE_NAME).put(message);
       transaction.oncomplete = () => resolve();
       transaction.onerror = () =>
-        reject(transaction.error || new Error("Could not queue offline message"));
+        reject(
+          transaction.error || new Error("Could not queue offline message"),
+        );
       transaction.onabort = () =>
-        reject(transaction.error || new Error("Could not queue offline message"));
+        reject(
+          transaction.error || new Error("Could not queue offline message"),
+        );
     });
   } finally {
     database.close();
@@ -108,10 +119,9 @@ export const queueMessageForSync = async (
       .getRegistration()
       .then(async (registration) => {
         if (!registration) return;
-        const syncRegistration =
-          registration as ServiceWorkerRegistration & {
-            sync?: { register: (tag: string) => Promise<void> };
-          };
+        const syncRegistration = registration as ServiceWorkerRegistration & {
+          sync?: { register: (tag: string) => Promise<void> };
+        };
         await syncRegistration.sync?.register(SYNC_TAG);
       })
       .catch((error: unknown) =>
@@ -201,11 +211,18 @@ export const syncQueuedMessages = async (
           ? responseData.message
           : undefined;
       await removeQueuedMessage(queued.clientMessageId);
-      announceMessageResult({ clientMessageId: queued.clientMessageId, message });
+      announceMessageResult({
+        clientMessageId: queued.clientMessageId,
+        message,
+      });
       continue;
     }
 
-    if (response.status >= 500 || response.status === 408 || response.status === 429) {
+    if (
+      response.status >= 500 ||
+      response.status === 408 ||
+      response.status === 429
+    ) {
       console.warn(
         `[offlineMessageQueue] Message retry returned HTTP ${response.status}; keeping it queued.`,
       );

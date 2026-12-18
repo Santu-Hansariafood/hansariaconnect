@@ -13,14 +13,16 @@ export const buildOtpEmailTemplate = (
 ): OtpEmailTemplate => {
   const displayName = recipientName?.trim() || "HansariaConnect User";
   const escapeHtml = (value: string) =>
-    value.replace(/[<>&"']/g, (character) =>
-      ({
-        "<": "&lt;",
-        ">": "&gt;",
-        "&": "&amp;",
-        '"': "&quot;",
-        "'": "&#39;",
-      })[character] || character,
+    value.replace(
+      /[<>&"']/g,
+      (character) =>
+        ({
+          "<": "&lt;",
+          ">": "&gt;",
+          "&": "&amp;",
+          '"': "&quot;",
+          "'": "&#39;",
+        })[character] || character,
     );
   const title =
     purpose === "admin" ? "Admin sign-in code" : "Your verification code";

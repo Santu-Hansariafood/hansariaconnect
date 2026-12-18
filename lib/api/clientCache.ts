@@ -1,28 +1,9 @@
 "use client";
 
-/*
- * A tiny client-side request cache for GET calls.
- *
- * The app has several screens that need the same data at the same moment
- * (conversations, unread counts and settings are each requested from more than
- * one hook on boot), plus a few small polling loops as safety nets. Without a
- * shared layer every one of those became its own network round-trip.
- *
- * `cachedFetch` collapses concurrent identical requests into one (single-flight)
- * and serves a short-lived cached copy for later callers, so a burst becomes a
- * single request. Correctness is preserved by keeping TTLs short and letting
- * callers call `invalidateApiCache` when they know the data changed (a message
- * arrived, a read receipt landed, settings were saved).
- */
-
 export const ApiCacheTTL = {
-  /** Data that is pushed live over the socket — only collapse bursts. */
   realtime: 3_000,
-  /** List/preview data that can lag a few seconds behind the socket. */
   short: 5_000,
-  /** Slowly changing feeds. */
   medium: 15_000,
-  /** Rarely changing per-user config. */
   long: 60_000,
 } as const;
 
@@ -43,9 +24,7 @@ const cacheStore = new Map<string, CacheEntry>();
 const inflightRequests = new Map<string, Promise<FetchResult>>();
 
 export interface CachedFetchInit extends RequestInit {
-  /** How long a successful response stays fresh, in ms. `0` disables caching. */
   ttlMs?: number;
-  /** Bypass the cache and always revalidate (concurrent calls still de-dupe). */
   force?: boolean;
 }
 
@@ -60,10 +39,6 @@ const buildResponse = (result: FetchResult): Response =>
     headers: { "Content-Type": "application/json" },
   });
 
-/**
- * Drop-in replacement for `fetch` that de-dupes and briefly caches GET calls.
- * Non-GET calls (or `ttlMs: 0`) pass straight through to the network.
- */
 export async function cachedFetch(
   input: string,
   init: CachedFetchInit = {},
@@ -106,10 +81,6 @@ export async function cachedFetch(
   }
 }
 
-/**
- * The single entry point for clearing cached GET data.
- * Pass a URL fragment / pattern to drop matching entries, or nothing to clear all.
- */
 export function invalidateApiCache(match?: string | RegExp): void {
   if (!match) {
     cacheStore.clear();
@@ -118,12 +89,12 @@ export function invalidateApiCache(match?: string | RegExp): void {
   }
 
   for (const key of Array.from(cacheStore.keys())) {
-    const hit = typeof match === "string" ? key.includes(match) : match.test(key);
+    const hit =
+      typeof match === "string" ? key.includes(match) : match.test(key);
     if (hit) cacheStore.delete(key);
   }
 }
 
-/** Seed the cache with a value already in hand (e.g. the bootstrap payload). */
 export function primeApiCache(
   input: string,
   data: unknown,

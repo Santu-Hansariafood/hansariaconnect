@@ -5,14 +5,6 @@ import { connectDB } from "@/lib/db/db";
 import Profile from "@/models/profile/Profile";
 import PushSubscription from "@/models/pushSubscription/PushSubscription";
 
-/**
- * Web Push delivery. Used by the server-side emitters to alert a recipient whose
- * app is not on screen — minimised, backgrounded (where mobile browsers freeze
- * the tab), or closed. The push service wakes the service worker over the
- * internet and the notification it raises plays the device alert sound, so
- * messages still arrive when the app is not running.
- */
-
 export type PushPayload = {
   title: string;
   body: string;
@@ -20,25 +12,9 @@ export type PushPayload = {
   url?: string;
   icon?: string;
   image?: string;
-  /**
-   * Direct or group chat. The service worker relays the payload to any open
-   * page so it can ring the recipient's chosen tone, and the page uses this to
-   * honour the matching notification switch.
-   */
   kind?: "direct" | "group";
-  /**
-   * Identifies the message this alert is for. The service worker stamps it on
-   * the notification so the page can tell "this device already got the push"
-   * apart from "the push went to another device", which is what keeps alerts
-   * both duplicate-free and never missing.
-   */
   messageId?: string;
-  /**
-   * Whether the device should play its alert tone. Derived from the recipient's
-   * ringtone choice, so a "Silent" ringtone also silences the background push.
-   */
   silent?: boolean;
-  /** Whether the device should vibrate. Derived from the recipient's toggle. */
   vibrate?: boolean;
 };
 
@@ -79,8 +55,7 @@ const preferencesCache = new Map<
 
 let vapidConfigured = false;
 
-export const isWebPushEnabled = (): boolean =>
-  Boolean(publicKey && privateKey);
+export const isWebPushEnabled = (): boolean => Boolean(publicKey && privateKey);
 
 const configureVapid = (): boolean => {
   if (vapidConfigured) return true;
@@ -120,7 +95,8 @@ export const getNotificationPreferences = async (
     const value: NotificationPreferences = {
       ...DEFAULT_PREFERENCES,
       ...(profile?.notifications || {}),
-      mutedChats: profile?.notifications?.mutedChats || DEFAULT_PREFERENCES.mutedChats,
+      mutedChats:
+        profile?.notifications?.mutedChats || DEFAULT_PREFERENCES.mutedChats,
     };
 
     if (preferencesCache.size >= PREFERENCES_CACHE_LIMIT) {
@@ -141,18 +117,10 @@ export const getNotificationPreferences = async (
   }
 };
 
-/**
- * Drops the cached preferences so a change (e.g. muting a chat from a
- * notification) takes effect immediately instead of after the cache TTL.
- */
 export const invalidateNotificationPreferences = (rawUserId: string): void => {
   preferencesCache.delete(rawUserId);
 };
 
-/**
- * Sends the payload to every device the user registered. Dead endpoints
- * (404/410 — the browser revoked the subscription) are pruned on the spot.
- */
 export const sendPushToUser = async (
   rawUserId: string,
   payload: PushPayload,
@@ -193,7 +161,10 @@ export const sendPushToUser = async (
         await webpush.sendNotification(
           {
             endpoint: subscription.endpoint,
-            keys: { p256dh: subscription.keys.p256dh, auth: subscription.keys.auth },
+            keys: {
+              p256dh: subscription.keys.p256dh,
+              auth: subscription.keys.auth,
+            },
           },
           body,
           { TTL: 60 * 60 * 24, urgency: "high" },
@@ -226,17 +197,6 @@ export const sendPushToUser = async (
   return delivered;
 };
 
-/**
- * Offloaded only when the app is not on screen — i.e. the user cannot be
- * alerted through the socket — and their preferences allow this kind of chat.
- * `isViewing` is the visibility-aware presence check, so a minimised app is
- * pushed to just like a closed one.
- *
- * Returns how many devices the push actually reached. Callers use it to tell
- * "the push carried this alert" apart from "the push was skipped or reached
- * nobody" — the latter happens when the endpoint has gone stale, and is the
- * case where the app still has to be alerted on its own.
- */
 export const pushIfNotViewing = async (
   rawUserId: string,
   kind: "direct" | "group",
@@ -248,7 +208,8 @@ export const pushIfNotViewing = async (
   try {
     const preferences = await getNotificationPreferences(rawUserId);
     if (!preferences.enabled) return 0;
-    if (kind === "group" ? !preferences.groups : !preferences.messages) return 0;
+    if (kind === "group" ? !preferences.groups : !preferences.messages)
+      return 0;
     if (payload.tag && preferences.mutedChats.includes(payload.tag)) return 0;
     if (await isViewing()) return 0;
 

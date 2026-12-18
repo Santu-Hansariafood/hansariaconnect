@@ -1,10 +1,12 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { request as httpsRequest } from "node:https";
-import { hmacSha256Hex, randomBytesHex, decryptWebhookSecret } from "@/lib/crypto";
-import WebhookConfig, {
-  type WebhookEvent,
-} from "@/models/admin/WebhookConfig";
+import {
+  hmacSha256Hex,
+  randomBytesHex,
+  decryptWebhookSecret,
+} from "@/lib/crypto";
+import WebhookConfig, { type WebhookEvent } from "@/models/admin/WebhookConfig";
 
 type WebhookAddress = { address: string; family: number };
 
@@ -32,7 +34,9 @@ const isPublicIpv4 = (address: string) => {
   );
 };
 
-const resolvePublicAddress = async (hostname: string): Promise<WebhookAddress> => {
+const resolvePublicAddress = async (
+  hostname: string,
+): Promise<WebhookAddress> => {
   if (isIP(hostname)) {
     if (isIP(hostname) !== 4 || !isPublicIpv4(hostname)) {
       throw new Error("Webhook host must resolve to a public IPv4 address");
@@ -40,10 +44,16 @@ const resolvePublicAddress = async (hostname: string): Promise<WebhookAddress> =
     return { address: hostname, family: 4 };
   }
 
-  const addresses = await lookup(hostname, { all: true, family: 4, verbatim: true });
+  const addresses = await lookup(hostname, {
+    all: true,
+    family: 4,
+    verbatim: true,
+  });
   if (
     !addresses.length ||
-    addresses.some((entry) => entry.family !== 4 || !isPublicIpv4(entry.address))
+    addresses.some(
+      (entry) => entry.family !== 4 || !isPublicIpv4(entry.address),
+    )
   ) {
     throw new Error("Webhook host must resolve only to public IPv4 addresses");
   }
@@ -84,13 +94,19 @@ const postSignedPayload = async (
           ) {
             resolve();
           } else {
-            reject(new Error(`Webhook endpoint returned HTTP ${response.statusCode ?? "unknown"}`));
+            reject(
+              new Error(
+                `Webhook endpoint returned HTTP ${response.statusCode ?? "unknown"}`,
+              ),
+            );
           }
         });
       },
     );
 
-    request.on("timeout", () => request.destroy(new Error("Webhook request timed out")));
+    request.on("timeout", () =>
+      request.destroy(new Error("Webhook request timed out")),
+    );
     request.on("error", reject);
     request.end(body);
   });
@@ -128,10 +144,7 @@ export async function dispatchWebhookEvent(
       createdAt: new Date().toISOString(),
       data,
     });
-    const signature = hmacSha256Hex(
-      decryptWebhookSecret(config.secret),
-      body,
-    );
+    const signature = hmacSha256Hex(decryptWebhookSecret(config.secret), body);
     await postSignedPayload(url, address, event, body, signature);
   } catch (error) {
     console.error("[webhook] Event delivery failed:", {

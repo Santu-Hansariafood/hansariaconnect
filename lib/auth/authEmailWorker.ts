@@ -64,7 +64,9 @@ export async function processNextAuthEmailJob(): Promise<boolean> {
         $unset: { payload: 1, leaseUntil: 1 },
       },
     );
-    console.error(`[auth-email-worker] Job ${String(job._id)} exhausted retries`);
+    console.error(
+      `[auth-email-worker] Job ${String(job._id)} exhausted retries`,
+    );
     return true;
   }
 

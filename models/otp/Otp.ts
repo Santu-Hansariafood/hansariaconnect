@@ -12,7 +12,7 @@ const OtpSchema = new Schema<IOtp>(
     otp: { type: String, required: true },
     expiresAt: { type: Date, required: true },
   },
-  { timestamps: true }
+  { timestamps: true },
 );
 
 export default mongoose.models.Otp || mongoose.model("Otp", OtpSchema);

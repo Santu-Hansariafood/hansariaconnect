@@ -3,7 +3,10 @@ import { encryptAuthEmailJobPayload } from "@/lib/crypto";
 import AuthEmailJob from "@/models/auth/AuthEmailJob";
 import type { SendMailOptions } from "nodemailer";
 
-type AuthEmailPayload = Pick<SendMailOptions, "to" | "subject" | "text" | "html">;
+type AuthEmailPayload = Pick<
+  SendMailOptions,
+  "to" | "subject" | "text" | "html"
+>;
 
 export async function enqueueAuthEmail(
   challengeId: string,

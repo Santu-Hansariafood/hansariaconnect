@@ -1,4 +1,4 @@
-import mongoose, { Schema, models, model } from "mongoose"
+import mongoose, { Schema, models, model } from "mongoose";
 
 const ConversationSchema = new Schema(
   {
@@ -7,10 +7,11 @@ const ConversationSchema = new Schema(
     archivedBy: [{ type: Schema.Types.ObjectId, ref: "User" }],
     lastMessageAt: { type: Date, default: Date.now },
   },
-  { timestamps: true }
-)
+  { timestamps: true },
+);
 
-ConversationSchema.index({ userA: 1, userB: 1 }, { unique: true })
+ConversationSchema.index({ userA: 1, userB: 1 }, { unique: true });
 
-const Conversation = models.Conversation || model("Conversation", ConversationSchema)
-export default Conversation
+const Conversation =
+  models.Conversation || model("Conversation", ConversationSchema);
+export default Conversation;

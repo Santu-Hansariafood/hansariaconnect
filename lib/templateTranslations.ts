@@ -1,6 +1,8 @@
 export type TemplateTranslations = Record<string, string>;
 
-export function normalizeTemplateTranslations(value: unknown): TemplateTranslations {
+export function normalizeTemplateTranslations(
+  value: unknown,
+): TemplateTranslations {
   const entries =
     value instanceof Map
       ? Array.from(value.entries())
@@ -9,10 +11,11 @@ export function normalizeTemplateTranslations(value: unknown): TemplateTranslati
         : [];
 
   return Object.fromEntries(
-    entries.filter(
-      (entry): entry is [string, string] =>
-        typeof entry[1] === "string",
-    ).map(([language, text]) => [language.toLowerCase(), text]),
+    entries
+      .filter(
+        (entry): entry is [string, string] => typeof entry[1] === "string",
+      )
+      .map(([language, text]) => [language.toLowerCase(), text]),
   );
 }
 

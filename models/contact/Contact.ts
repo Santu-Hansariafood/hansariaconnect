@@ -1,18 +1,23 @@
-import mongoose, { Schema, Document } from "mongoose"
+import mongoose, { Schema, Document } from "mongoose";
 
 export interface IContact extends Document {
-  userId: mongoose.Types.ObjectId | string
-  name: string
-  mobiles: string[]
-  email?: string
-  avatar?: string
-  createdAt: Date
-  updatedAt: Date
+  userId: mongoose.Types.ObjectId | string;
+  name: string;
+  mobiles: string[];
+  email?: string;
+  avatar?: string;
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 const ContactSchema = new Schema<IContact>(
   {
-    userId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+    userId: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+      index: true,
+    },
     name: { type: String, required: true },
     mobiles: {
       type: [String],
@@ -24,7 +29,8 @@ const ContactSchema = new Schema<IContact>(
     email: { type: String, default: "" },
     avatar: { type: String, default: "" },
   },
-  { timestamps: true }
-)
+  { timestamps: true },
+);
 
-export default mongoose.models.Contact || mongoose.model<IContact>("Contact", ContactSchema)
+export default mongoose.models.Contact ||
+  mongoose.model<IContact>("Contact", ContactSchema);

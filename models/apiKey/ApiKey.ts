@@ -7,7 +7,6 @@ export interface IApiKey extends Document {
   senderUserId?: string;
   isPrimary: boolean;
   key: string;
-  /** Indexable digest of the raw key, so validation never scans every key. */
   keyLookup?: string;
   name: string;
   permissions: {
@@ -35,13 +34,13 @@ const ApiKeySchema = new Schema<IApiKey>(
     permissions: {
       sendMessage: { type: Boolean, default: true },
       readMessages: { type: Boolean, default: true },
-      manageContacts: { type: Boolean, default: false }
+      manageContacts: { type: Boolean, default: false },
     },
     lastUsed: { type: Date },
     expiresAt: { type: Date },
-    isActive: { type: Boolean, default: true }
+    isActive: { type: Boolean, default: true },
   },
-  { timestamps: true }
+  { timestamps: true },
 );
 
 ApiKeySchema.index(
@@ -66,18 +65,15 @@ ApiKeySchema.index(
   },
 );
 
-// Generate a unique API key and store its hash
 ApiKeySchema.methods.generateHash = async function (): Promise<string> {
   const rawKey = await randomBytesHex(32);
   const salt = await randomBytesHex(16);
   const hash = await pbkdf2Hex(rawKey, salt, 100000, 64, "SHA-512");
 
-  // Store salt + hash (we need salt to verify later)
   this.key = `${salt}.${hash}`;
-  // A digest of a 256-bit random key cannot be reversed, but it can be indexed,
-  // which turns API-key validation into a single-document lookup.
   this.keyLookup = digestHex("SHA-256", rawKey);
   return rawKey;
 };
 
-export default mongoose.models.ApiKey || mongoose.model<IApiKey>("ApiKey", ApiKeySchema);
+export default mongoose.models.ApiKey ||
+  mongoose.model<IApiKey>("ApiKey", ApiKeySchema);

@@ -6,15 +6,20 @@ type MongooseCache = {
   promise: Promise<typeof mongoose> | null;
 };
 
-type StateConnectionCache = Map<string, {
-  conn: Connection | null;
-  promise: Promise<Connection> | null;
-}>;
+type StateConnectionCache = Map<
+  string,
+  {
+    conn: Connection | null;
+    promise: Promise<Connection> | null;
+  }
+>;
 
 declare global {
   var mongooseCache: MongooseCache | undefined;
   var stateConnectionCache: StateConnectionCache | undefined;
-  var communicationsConnectionCache: { conn: Connection | null; promise: Promise<Connection> | null } | undefined;
+  var communicationsConnectionCache:
+    | { conn: Connection | null; promise: Promise<Connection> | null }
+    | undefined;
 }
 
 const globalCache: MongooseCache = global.mongooseCache || {
@@ -23,7 +28,8 @@ const globalCache: MongooseCache = global.mongooseCache || {
 };
 
 global.mongooseCache = globalCache;
-const stateCache: StateConnectionCache = global.stateConnectionCache || new Map();
+const stateCache: StateConnectionCache =
+  global.stateConnectionCache || new Map();
 global.stateConnectionCache = stateCache;
 const communicationsCache = global.communicationsConnectionCache || {
   conn: null,
@@ -61,9 +67,6 @@ async function seedInitialAdmin(
 
   const existingAdmin = adminByUserId || adminByEmail;
   if (existingAdmin) {
-    // Only the account that already owns the configured userId is reconciled
-    // with the environment. This keeps INITIAL_*_USER_ID / PASSWORD able to
-    // sign in even when the database was bootstrapped with other credentials.
     if (!adminByUserId) {
       if (isSuperAdmin && !existingAdmin.isSuperAdmin) {
         existingAdmin.isSuperAdmin = true;
@@ -104,7 +107,9 @@ async function seedInitialAdmin(
     isSuperAdmin,
   });
   await admin.save();
-  console.log(`Initial ${isSuperAdmin ? "super admin" : "admin"} created successfully`);
+  console.log(
+    `Initial ${isSuperAdmin ? "super admin" : "admin"} created successfully`,
+  );
 }
 
 async function seedConfiguredAdmins() {
@@ -123,7 +128,8 @@ async function seedConfiguredAdmins() {
 }
 
 export async function connectDB() {
-  const MONGODB_URI = process.env.MONGODB_CONTROL_URI || process.env.MONGODB_URI;
+  const MONGODB_URI =
+    process.env.MONGODB_CONTROL_URI || process.env.MONGODB_URI;
 
   if (!MONGODB_URI) throw new Error("Missing MONGODB_URI");
 
@@ -171,7 +177,10 @@ export async function connectDB() {
 }
 
 const normalizeStateCode = (stateCode: string): string =>
-  stateCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "");
+  stateCode
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, "");
 
 const stateConnectionOptions = {
   bufferCommands: false,
@@ -186,14 +195,15 @@ const stateConnectionOptions = {
   autoCreate: false,
 };
 
-/** Connect to a state database without exposing its URI to request handlers. */
 export async function connectStateDB(stateCode: string): Promise<Connection> {
   const normalizedState = normalizeStateCode(stateCode);
   if (!normalizedState) throw new Error("Missing state code");
 
   const uri = process.env[`MONGODB_STATE_${normalizedState}_URI`];
   if (!uri) {
-    throw new Error(`Missing database configuration for state ${normalizedState}`);
+    throw new Error(
+      `Missing database configuration for state ${normalizedState}`,
+    );
   }
 
   let cachedState = stateCache.get(normalizedState);
