@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Copy, Eye, EyeOff } from "lucide-react";
+import { getTemplateVariableNames } from "@/lib/messageTemplates";
 
 type CodeLanguage = "curl" | "JavaScript" | "Python" | "PHP";
 type SendMode = "single" | "bulk";
@@ -35,6 +36,28 @@ ${senderId ? `HANSARIA_SENDER_USER_ID=${senderId}\n` : ""}# Keep these values in
   const messageJson = JSON.stringify(message || "Your message text");
   const messagePhp = phpString(message || "Your message text");
   const senderField = senderId ? { fromUserId: senderId } : {};
+  const variableNames = getTemplateVariableNames(message);
+  const javascriptVariables = variableNames
+    .map(
+      (name) =>
+        `        ${JSON.stringify(name)}: contact[${JSON.stringify(name)}],`,
+    )
+    .join("\n");
+  const pythonVariables = variableNames
+    .map(
+      (name) =>
+        `            ${JSON.stringify(name)}: contact[${JSON.stringify(name)}],`,
+    )
+    .join("\n");
+  const phpVariables = variableNames
+    .map(
+      (name) =>
+        `      ${phpString(name)} => $contact[${phpString(name)}],`,
+    )
+    .join("\n");
+  const sampleVariables = Object.fromEntries(
+    variableNames.map((name) => [name, `YOUR_${name.toUpperCase()}`]),
+  );
 
   const singleSnippets: Record<CodeLanguage, string> = {
     curl: `curl -X POST "${SEND_ENDPOINT}" \\
@@ -122,8 +145,8 @@ echo "Message sent";`,
       {
         text: message || "Your message text",
         recipients: [
-          { toUserId: "RECIPIENT_MOBILE_1" },
-          { toUserId: "RECIPIENT_MOBILE_2" },
+          { toUserId: "RECIPIENT_MOBILE_1", variables: sampleVariables },
+          { toUserId: "RECIPIENT_MOBILE_2", variables: sampleVariables },
         ],
         ...senderField,
       },
@@ -143,6 +166,9 @@ const mobileNumbers = contacts.map((contact) => contact.mobile);
 if (new Set(mobileNumbers).size !== mobileNumbers.length) {
   throw new Error("Recipient mobile numbers must be unique");
 }
+if (contacts.some((contact) => [${variableNames.map((name) => `contact[${JSON.stringify(name)}]`).join(", ")}].some((value) => value === undefined || value === null))) {
+  throw new Error("Every recipient needs values for the message placeholders");
+}
 
 const response = await fetch("${BULK_ENDPOINT}", {
   method: "POST",
@@ -152,7 +178,12 @@ const response = await fetch("${BULK_ENDPOINT}", {
   },
   body: JSON.stringify({
     text: ${messageJson},
-    recipients: contacts.map((contact) => ({ toUserId: contact.mobile }))${senderId ? `,\n    fromUserId: ${JSON.stringify(senderId)}` : "\n    ...(process.env.HANSARIA_SENDER_USER_ID ? { fromUserId: process.env.HANSARIA_SENDER_USER_ID } : {})"}
+    recipients: contacts.map((contact) => ({
+      toUserId: contact.mobile,
+      variables: {
+${javascriptVariables}
+      }
+    }))${senderId ? `,\n    fromUserId: ${JSON.stringify(senderId)}` : "\n    ...(process.env.HANSARIA_SENDER_USER_ID ? { fromUserId: process.env.HANSARIA_SENDER_USER_ID } : {})"}
   })
 });
 
@@ -172,13 +203,24 @@ if any(not contact.get("mobile") for contact in contacts):
 mobile_numbers = [contact["mobile"] for contact in contacts]
 if len(set(mobile_numbers)) != len(mobile_numbers):
     raise ValueError("Recipient mobile numbers must be unique")
+if any(${variableNames.map((name) => `contact.get(${JSON.stringify(name)}) is None`).join(" or ") || "False"} for contact in contacts):
+    raise ValueError("Every recipient needs values for the message placeholders")
+
+recipients = []
+for contact in contacts:
+    recipients.append({
+        "toUserId": contact["mobile"],
+        "variables": {
+${pythonVariables}
+        },
+    })
 
 response = requests.post(
     "${BULK_ENDPOINT}",
     headers={"Authorization": "Bearer " + os.environ["HANSARIA_API_KEY"]},
     json={
         "text": ${messageJson},
-        "recipients": [{"toUserId": contact["mobile"]} for contact in contacts],${senderId ? `\n        "fromUserId": ${JSON.stringify(senderId)},` : ""}
+        "recipients": recipients,${senderId ? `\n        "fromUserId": ${JSON.stringify(senderId)},` : ""}
     },
     timeout=30,
 )
@@ -197,8 +239,16 @@ foreach ($contacts as $contact) {
   if (empty($contact["mobile"])) {
     throw new RuntimeException("Every recipient needs a mobile number");
   }
+  if (${variableNames.map((name) => `!isset($contact[${phpString(name)}])`).join(" || ") || "false"}) {
+    throw new RuntimeException("Every recipient needs values for the message placeholders");
+  }
   $mobileNumbers[] = $contact["mobile"];
-  $recipients[] = ["toUserId" => $contact["mobile"]];
+  $recipients[] = [
+    "toUserId" => $contact["mobile"],
+    "variables" => [
+${phpVariables}
+    ],
+  ];
 }
 if (count(array_unique($mobileNumbers)) !== count($mobileNumbers)) {
   throw new RuntimeException("Recipient mobile numbers must be unique");
@@ -268,6 +318,13 @@ echo $body;`,
             placeholder="Write the message your other app should send"
             className="rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           />
+          {variableNames.length > 0 && (
+            <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
+              Bulk examples map these placeholders from each contact&apos;s
+              matching fields:{" "}
+              {variableNames.map((name) => `{{${name}}}`).join(", ")}.
+            </span>
+          )}
         </label>
         <label className="grid gap-1 text-sm font-medium text-slate-700 dark:text-slate-200">
           API key
