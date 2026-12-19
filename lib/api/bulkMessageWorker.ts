@@ -10,6 +10,10 @@ import {
   decryptDirectMessageContent,
   encryptDirectMessageContent,
 } from "@/lib/crypto";
+import {
+  invalidateDirectMessages,
+  invalidateUserConversations,
+} from "@/lib/redis/redis";
 import { templateActionButtonsSchema } from "@/lib/templateActionButtons";
 import { dispatchApiKeyWebhookEvent } from "@/lib/webhooks";
 
@@ -312,6 +316,12 @@ export async function processNextBulkMessageRecipient(): Promise<boolean> {
           { $max: { lastMessageAt: message.createdAt } },
         );
       }
+
+      await Promise.all([
+        invalidateDirectMessages(senderId, toUserId),
+        invalidateUserConversations(senderId),
+        invalidateUserConversations(toUserId),
+      ]);
 
       try {
         await emitMessageFromWorker(senderId, toUserId, {

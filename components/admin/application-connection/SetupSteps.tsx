@@ -61,11 +61,10 @@ export default function SetupSteps({
       <li className="rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800">
         <p className="font-semibold text-slate-900 dark:text-slate-100">4. Create an API key</p>
         <p className="mt-1 text-sm leading-6 text-slate-600 dark:text-slate-400">
-          Bind a sender chat account to this key, or include its account ID as
-          fromUserId in each request. This is a user account ID, not the
-          workspace adminId. Mark your preferred key as primary and use its
-          secret as HANSARIA_API_KEY; the secret is shown only once. Other keys
-          remain active for rotation.
+          Create a dedicated key for this app and bind its sender account. Set
+          an expiry, store the one-time secret in your server environment or
+          secret manager, and never put it in browser code or source control.
+          New integration keys can send messages only.
         </p>
         <button
           type="button"

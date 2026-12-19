@@ -69,9 +69,11 @@ export default function AdminApplicationConnectionGuide({
           workspaces={workspaces}
         />
         <p className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400">
-          The API key lets your other application send messages. Configure the
-          webhook below to send new-message and status-change events back to
-          your application. Admin login credentials are never used by either
+          Call the API from your other app&apos;s server over HTTPS. Keep the key
+          out of browser code, logs, and source control; disable or rotate it
+          immediately if exposed. Configure the webhook below for signed
+          events, and verify each webhook signature before trusting its
+          contents. Admin login credentials are never used by either
           integration.
         </p>
         <ConnectionTroubleshooting />

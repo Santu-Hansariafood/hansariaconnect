@@ -33,7 +33,7 @@ const ApiKeySchema = new Schema<IApiKey>(
     name: { type: String, required: true },
     permissions: {
       sendMessage: { type: Boolean, default: true },
-      readMessages: { type: Boolean, default: true },
+      readMessages: { type: Boolean, default: false },
       manageContacts: { type: Boolean, default: false },
     },
     lastUsed: { type: Date },

@@ -196,13 +196,13 @@ export async function POST(req: NextRequest) {
       senderUserId: senderUserId ? String(senderUserId) : undefined,
       isPrimary: testOnly ? false : isPrimary,
       name,
+      permissions: {
+        sendMessage: true,
+        readMessages: false,
+        manageContacts: false,
+      },
       ...(testOnly
         ? {
-            permissions: {
-              sendMessage: true,
-              readMessages: false,
-              manageContacts: false,
-            },
             expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
           }
         : {

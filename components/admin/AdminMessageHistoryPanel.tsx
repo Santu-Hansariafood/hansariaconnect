@@ -173,8 +173,10 @@ export default function AdminMessageHistoryPanel({
         </h3>
         <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-600 dark:text-slate-400">
           Count API-created chat messages by India date, API key, and saved
-          template. Each recipient message counts once. This report does not
-          represent carrier SMS delivery.
+          template. Each recipient message counts once. A bulk recipient marked
+          sent means the in-app message was saved; it does not confirm that the
+          recipient received or read it, and this report does not represent
+          carrier SMS delivery.
         </p>
       </div>
 
@@ -339,7 +341,7 @@ export default function AdminMessageHistoryPanel({
                       {job.apiKeyName}
                     </span>
                     <span className="text-sm text-slate-700 dark:text-slate-200">
-                      {job.sent} sent · {job.failed} failed · {job.pending}{" "}
+                      {job.sent} saved · {job.failed} failed · {job.pending}{" "}
                       pending
                     </span>
                     <span className="self-center rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold capitalize text-slate-700 dark:bg-slate-800 dark:text-slate-200">
@@ -371,8 +373,10 @@ export default function AdminMessageHistoryPanel({
                                   <span className="break-all text-slate-800 dark:text-slate-100">
                                     {recipient.recipient}
                                   </span>
-                                  <span className="font-semibold capitalize text-slate-600 dark:text-slate-400">
-                                    {recipient.status}
+                                  <span className="font-semibold text-slate-600 dark:text-slate-400">
+                                    {recipient.status === "sent"
+                                      ? "saved to chat"
+                                      : recipient.status}
                                   </span>
                                   {recipient.error && (
                                     <span className="w-full text-xs text-rose-700 dark:text-rose-300">
