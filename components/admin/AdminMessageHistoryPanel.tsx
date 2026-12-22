@@ -22,6 +22,19 @@ type HistoryRow = {
   count: number;
 };
 
+type MessageHistoryItem = {
+  id: string;
+  date: string;
+  apiKeyName: string;
+  templateName: string;
+  recipientName: string;
+  recipientMobile: string;
+  messageType: string;
+  content: string;
+  deletedForEveryone: boolean;
+  status: string;
+};
+
 type BulkJobRow = {
   jobId: string;
   date: string;
@@ -73,6 +86,7 @@ export default function AdminMessageHistoryPanel({
   const [apiKeyId, setApiKeyId] = useState("");
   const [templateName, setTemplateName] = useState("");
   const [rows, setRows] = useState<HistoryRow[]>([]);
+  const [messages, setMessages] = useState<MessageHistoryItem[]>([]);
   const [jobs, setJobs] = useState<BulkJobRow[]>([]);
   const [jobDetails, setJobDetails] = useState<Record<string, BulkJobDetails>>(
     {},
@@ -84,6 +98,7 @@ export default function AdminMessageHistoryPanel({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [truncated, setTruncated] = useState(false);
+  const [messagesTruncated, setMessagesTruncated] = useState(false);
   const [dataJobsTruncated, setDataJobsTruncated] = useState(false);
 
   const loadHistory = async (event: FormEvent<HTMLFormElement>) => {
@@ -104,11 +119,13 @@ export default function AdminMessageHistoryPanel({
         throw new Error(data?.error || "Could not load API message history.");
       }
       setRows(Array.isArray(data.rows) ? data.rows : []);
+      setMessages(Array.isArray(data.messages) ? data.messages : []);
       setJobs(Array.isArray(data.jobs) ? data.jobs : []);
       setJobDetails({});
       setExpandedJobId(null);
       setJobError("");
       setTruncated(Boolean(data.truncated));
+      setMessagesTruncated(Boolean(data.messagesTruncated));
       setDataJobsTruncated(Boolean(data.jobsTruncated));
       setHasRun(true);
     } catch (loadError) {
@@ -118,7 +135,9 @@ export default function AdminMessageHistoryPanel({
           : "Could not load API message history.",
       );
       setRows([]);
+      setMessages([]);
       setJobs([]);
+      setMessagesTruncated(false);
       setDataJobsTruncated(false);
       setJobDetails({});
       setExpandedJobId(null);
@@ -172,11 +191,11 @@ export default function AdminMessageHistoryPanel({
           In-app message history
         </h3>
         <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-600 dark:text-slate-400">
-          Count API-created chat messages by India date, API key, and saved
-          template. Each recipient message counts once. A bulk recipient marked
-          sent means the in-app message was saved; it does not confirm that the
-          recipient received or read it, and this report does not represent
-          carrier SMS delivery.
+          Review recent API-created message content and counts by India date,
+          API key, and saved template. Each recipient message counts once. A
+          bulk recipient marked sent means the in-app message was saved; it does
+          not confirm that the recipient received or read it, and this report
+          does not represent carrier SMS delivery.
         </p>
       </div>
 
@@ -310,6 +329,55 @@ export default function AdminMessageHistoryPanel({
               </tbody>
             </table>
           </div>
+          <h4 className="mb-3 mt-7 text-base font-bold text-slate-900 dark:text-slate-100">
+            Recent message details
+          </h4>
+          {messagesTruncated && (
+            <p className="mb-3 text-sm text-amber-800 dark:text-amber-300">
+              Showing the 100 most recent messages. Narrow the date range or
+              select an API key to see older messages.
+            </p>
+          )}
+          {messages.length > 0 ? (
+            <ol className="space-y-3">
+              {messages.map((message) => (
+                <li
+                  key={message.id}
+                  className="rounded-xl border border-slate-200 p-4 dark:border-slate-700"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-slate-900 dark:text-slate-100">
+                        {message.recipientName
+                          ? `${message.recipientName} · `
+                          : ""}
+                        {message.recipientMobile}
+                      </p>
+                      <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                        {new Date(message.date).toLocaleString(undefined, {
+                          timeZone: "Asia/Kolkata",
+                        })}{" "}
+                        IST · {message.apiKeyName} · {message.templateName}
+                      </p>
+                    </div>
+                    <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold capitalize text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                      {message.status}
+                    </span>
+                  </div>
+                  <p className="mt-3 whitespace-pre-wrap break-words text-sm text-slate-700 dark:text-slate-200">
+                    {message.deletedForEveryone
+                      ? "Message deleted for everyone"
+                      : message.content ||
+                        `[${message.messageType} message]`}
+                  </p>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="rounded-xl border border-slate-200 px-4 py-6 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
+              No API message details found for these filters.
+            </p>
+          )}
           <h4 className="mb-3 mt-7 text-base font-bold text-slate-900 dark:text-slate-100">
             Bulk send jobs
           </h4>

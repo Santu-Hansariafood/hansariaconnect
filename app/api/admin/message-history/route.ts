@@ -6,6 +6,8 @@ import { connectDB } from "@/lib/db/db";
 import ApiKey from "@/models/apiKey/ApiKey";
 import Message from "@/models/message/Message";
 import BulkMessageJob from "@/models/message/BulkMessageJob";
+import User from "@/models/user/User";
+import { decryptDirectMessageContent } from "@/lib/crypto";
 
 const querySchema = z.object({
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -23,6 +25,25 @@ type BulkMessageHistoryJob = {
     status: "pending" | "processing" | "sent" | "failed";
   }>;
   createdAt: Date;
+};
+
+type ApiMessageHistoryItem = {
+  _id: Types.ObjectId;
+  apiKeyId?: string;
+  from: Types.ObjectId | string;
+  to: Types.ObjectId | string;
+  text?: string;
+  type: string;
+  apiTemplateName?: string;
+  status?: string;
+  deletedForEveryone?: boolean;
+  createdAt: Date;
+};
+
+type MessageRecipient = {
+  _id: Types.ObjectId;
+  name?: string;
+  mobile: string;
 };
 
 const parseIndiaDate = (value: string) => {
@@ -149,6 +170,27 @@ export async function GET(req: NextRequest) {
           { $limit: 10000 },
         ])
       : [];
+    const recentMessageResults = visibleKeyIds.length
+      ? await Message.find(match)
+          .select(
+            "_id apiKeyId from to text type apiTemplateName status deletedForEveryone createdAt",
+          )
+          .sort({ createdAt: -1, _id: -1 })
+          .limit(101)
+          .lean<ApiMessageHistoryItem[]>()
+      : [];
+    const recentMessages = recentMessageResults.slice(0, 100);
+    const recipientIds = [
+      ...new Set(recentMessages.map((message) => String(message.to))),
+    ];
+    const recipients = recipientIds.length
+      ? await User.find({ _id: { $in: recipientIds } })
+          .select("_id name mobile")
+          .lean<MessageRecipient[]>()
+      : [];
+    const recipientMap = new Map(
+      recipients.map((recipient) => [String(recipient._id), recipient]),
+    );
     const apiKeyMap = new Map(
       apiKeys.map((apiKey) => [String(apiKey._id), apiKey]),
     );
@@ -179,6 +221,31 @@ export async function GET(req: NextRequest) {
         count: row.count,
       })),
       truncated: rows.length === 10000,
+      messages: recentMessages.map((message) => {
+        const recipient = recipientMap.get(String(message.to));
+        return {
+          id: String(message._id),
+          date: message.createdAt.toISOString(),
+          apiKeyName:
+            apiKeyMap.get(String(message.apiKeyId))?.name || "Deleted API key",
+          templateName: message.apiTemplateName || "(No template recorded)",
+          recipientName: recipient?.name || "",
+          recipientMobile: recipient?.mobile || "Recipient account unavailable",
+          messageType: message.type,
+          content: message.deletedForEveryone
+            ? ""
+            : decryptDirectMessageContent(
+                String(message.from),
+                String(message.to),
+                message.text || "",
+              ),
+          deletedForEveryone: Boolean(message.deletedForEveryone),
+          status: message.deletedForEveryone
+            ? "deleted"
+            : message.status || "sent",
+        };
+      }),
+      messagesTruncated: recentMessageResults.length > 100,
       jobs: jobs.map((job) => ({
         jobId: String(job._id),
         date: job.createdAt.toISOString(),
