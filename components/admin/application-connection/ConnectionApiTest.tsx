@@ -71,7 +71,7 @@ export default function ConnectionApiTest({
   const [recipientInput, setRecipientInput] = useState("");
   const [messageText, setMessageText] = useState(sampleMessage);
   const [recipientResults, setRecipientResults] = useState<RecipientResult[]>([]);
-  const [busy, setBusy] = useState<"key" | "send" | null>(null);
+  const [busy, setBusy] = useState<"key" | "send" | "bulk" | null>(null);
   const [testKeyCreated, setTestKeyCreated] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
@@ -284,6 +284,93 @@ export default function ConnectionApiTest({
     }
   };
 
+  const sendBulkTestMessage = async () => {
+    if (!apiKey.trim()) {
+      setError(
+        effectiveSelectedApiKeyId
+          ? "Paste the secret for the selected active key, or create a new test key."
+          : "Select an active key or create a new test key.",
+      );
+      return;
+    }
+    if (!messageText.trim()) {
+      setError("Enter a message before sending.");
+      return;
+    }
+    if (!effectiveSelectedApiKeyId) {
+      setError("Select the active key that matches the key entered above.");
+      return;
+    }
+    if (!senderUserId.trim()) {
+      setError("Select an existing sender account.");
+      return;
+    }
+
+    const recipients = Array.from(
+      new Set(
+        recipientInput
+          .split(/[\n,;]+/)
+          .map((recipient) => recipient.trim())
+          .filter(Boolean),
+      ),
+    );
+    if (!recipients.length) {
+      setError("Enter at least one recipient's registered mobile number.");
+      return;
+    }
+    if (recipients.length > 10) {
+      setError("You can test a bulk batch of up to 10 recipients here.");
+      return;
+    }
+
+    setBusy("bulk");
+    setError("");
+    setStatus("");
+    setRecipientResults([]);
+    try {
+      const response = await fetch("/api/v1/messages/bulk", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey.trim()}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          expectedApiKeyId: effectiveSelectedApiKeyId,
+          fromUserId: senderUserId.trim(),
+          text: messageText.trim(),
+          recipients: recipients.map((toUserId) => ({ toUserId })),
+        }),
+      });
+      const result = (await response.json().catch(() => null)) as {
+        success?: boolean;
+        error?: string;
+        queued?: number;
+        jobId?: string;
+      } | null;
+      if (!response.ok || !result?.success) {
+        throw new Error(
+          result?.error || `Bulk request failed: ${response.status}`,
+        );
+      }
+      if (!result.jobId) {
+        throw new Error(
+          "No bulk job was created. Check that recipients are registered and are not the sender account.",
+        );
+      }
+      setStatus(
+        `Queued ${result.queued || recipients.length} recipient(s). Job ${result.jobId} will appear under In-app message history > Bulk send jobs.`,
+      );
+    } catch (cause: unknown) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Failed to queue the bulk test.",
+      );
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const copyRequestTemplate = async () => {
     try {
       await navigator.clipboard.writeText(requestTemplate);
@@ -317,7 +404,8 @@ export default function ConnectionApiTest({
           workspace. Use already registered recipients; there is no need to
           register them again. The copied request assumes the sender is bound
           to the API key; unbound keys must include the matching{" "}
-          <code>fromUserId</code>.
+          <code>fromUserId</code>. Use the bulk button to create a job visible
+          in In-app message history.
         </p>
       </div>
 
@@ -565,6 +653,14 @@ export default function ConnectionApiTest({
           className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:bg-slate-400"
         >
           {busy === "send" ? "Sending..." : "Send message(s)"}
+        </button>
+        <button
+          type="button"
+          onClick={sendBulkTestMessage}
+          disabled={busy !== null}
+          className="rounded-lg bg-indigo-700 px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:bg-slate-400"
+        >
+          {busy === "bulk" ? "Queueing bulk..." : "Queue bulk test"}
         </button>
         <span
           aria-live="polite"

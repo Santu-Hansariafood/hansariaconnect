@@ -23,6 +23,7 @@ const messageTypes = ["image", "video", "voice", "pdf", "excel", "file"] as cons
 
 const requestSchema = z.object({
   fromUserId: z.string().optional(),
+  expectedApiKeyId: z.string().optional(),
   adminId: z.string().optional(),
   templateId: z.string().optional(),
   templateName: z.string().trim().min(1).max(100).optional(),
@@ -111,6 +112,18 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         { success: false, error: parsedBody.error.issues[0]?.message || "Invalid request" },
         { status: 400 },
+      );
+    }
+    if (
+      parsedBody.data.expectedApiKeyId &&
+      String(authResult.apiKey._id) !== parsedBody.data.expectedApiKeyId
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "The API key does not match the selected active key.",
+        },
+        { status: 403 },
       );
     }
 

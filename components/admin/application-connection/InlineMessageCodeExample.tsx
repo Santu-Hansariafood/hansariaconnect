@@ -182,9 +182,10 @@ function onYourAppEvent(array $event): array {
       2,
     ),
   )}`,
-    JavaScript: `// Load recipients from your application's database/API.
-const contacts = await loadRecipientsFromYourApp();
-if (contacts.length === 0 || contacts.length > 1000) {
+    JavaScript: `// Call this handler with the contacts from your app event.
+async function onYourAppBulkEvent(event) {
+const contacts = event.contacts;
+if (!Array.isArray(contacts) || contacts.length === 0 || contacts.length > 1000) {
   throw new Error("Provide between 1 and 1,000 recipients");
 }
 if (contacts.some((contact) => !contact.mobile)) {
@@ -205,7 +206,7 @@ const response = await fetch("${BULK_ENDPOINT}", {
     "Content-Type": "application/json"
   },
   body: JSON.stringify({
-    text: ${messageJson},
+    text: event.messageText || ${messageJson},
     recipients: contacts.map((contact) => ({
       toUserId: contact.mobile,
       variables: {
@@ -219,7 +220,15 @@ const result = await response.json();
 if (!response.ok) {
   throw new Error(result.error || \`Request failed: \${response.status}\`);
 }
-console.log("Queued:", result.queued, "Job:", result.jobId, "Status:", result.statusUrl);`,
+return {
+  queued: result.queued,
+  jobId: result.jobId,
+  statusUrl: result.statusUrl
+};
+}
+
+// event.contacts must contain { mobile, ...templateVariableFields } objects.
+// Each mobile must belong to a registered HansariaConnect account.`,
     Python: `import os
 import requests
 
