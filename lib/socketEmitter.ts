@@ -380,9 +380,7 @@ const toPushPayload = (notification: NotificationMeta): PushPayload => ({
       ? `/chat/${notification.chatId}`
       : `/chat/${notification.chatId}?group=true`,
   icon:
-    notification.kind === "group"
-      ? notification.chatAvatar || notification.fromAvatar
-      : notification.fromAvatar || notification.chatAvatar,
+    notification.fromAvatar || notification.chatAvatar,
   image: notification.mediaUrl,
   messageId: notification.messageId,
 });

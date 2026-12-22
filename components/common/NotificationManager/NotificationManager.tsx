@@ -510,9 +510,7 @@ export default function NotificationManager({
           appInForeground,
           isAdminSurface ? undefined : payload.mediaUrl,
           payload.messageId,
-          payload.kind === "group"
-            ? payload.chatAvatar || payload.fromAvatar
-            : payload.fromAvatar || payload.chatAvatar,
+          payload.fromAvatar || payload.chatAvatar,
         );
       }
 
