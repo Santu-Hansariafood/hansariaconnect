@@ -49,7 +49,6 @@ const requestTemplate = `curl -X POST "https://hfconnect.in/api/v1/messages/send
   -H "Authorization: Bearer $HANSARIA_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{
-    "fromUserId": "SENDER_CHAT_ACCOUNT_ID",
     "toUserId": "REGISTERED_RECIPIENT_MOBILE",
     "text": "${sampleMessage}"
   }'`;
@@ -316,7 +315,9 @@ export default function ConnectionApiTest({
           only once, so paste that key&apos;s secret if you choose an existing
           key. Super admins can select a workspace; admins see their own
           workspace. Use already registered recipients; there is no need to
-          register them again.
+          register them again. The copied request assumes the sender is bound
+          to the API key; unbound keys must include the matching{" "}
+          <code>fromUserId</code>.
         </p>
       </div>
 

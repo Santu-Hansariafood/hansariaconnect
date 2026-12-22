@@ -74,66 +74,94 @@ ${senderId ? `HANSARIA_SENDER_USER_ID=${senderId}\n` : ""}# Keep these values in
       2,
     ),
   )}`,
-    JavaScript: `const response = await fetch("${SEND_ENDPOINT}", {
-  method: "POST",
-  headers: {
-    Authorization: "Bearer " + process.env.HANSARIA_API_KEY,
-    "Content-Type": "application/json"
-  },
-  body: JSON.stringify({
-    toUserId: recipient.mobile,
-    text: ${messageJson}${senderId ? `,\n    fromUserId: ${JSON.stringify(senderId)}` : "\n    ...(process.env.HANSARIA_SENDER_USER_ID ? { fromUserId: process.env.HANSARIA_SENDER_USER_ID } : {})"}
-  })
-});
+    JavaScript: `async function sendHansariaMessage({ recipientMobile, text }) {
+  const response = await fetch("${SEND_ENDPOINT}", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + process.env.HANSARIA_API_KEY,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      toUserId: recipientMobile,
+      text: text${senderId ? `,\n      fromUserId: ${JSON.stringify(senderId)}` : "\n      ...(process.env.HANSARIA_SENDER_USER_ID ? { fromUserId: process.env.HANSARIA_SENDER_USER_ID } : {})"}
+    })
+  });
 
-const result = await response.json();
-if (!response.ok) {
-  throw new Error(result.error || \`Request failed: \${response.status}\`);
+  const result = await response.json();
+  if (!response.ok) {
+    throw new Error(result.error || \`Request failed: \${response.status}\`);
+  }
+  return result.message;
 }
-console.log("Message sent:", result.message);`,
+
+// Call this from your app's event handler and map these fields to your data.
+async function onYourAppEvent(event) {
+  return sendHansariaMessage({
+    recipientMobile: event.recipientMobile,
+    text: event.messageText ?? ${messageJson}
+  });
+}`,
     Python: `import os
 import requests
 
-response = requests.post(
-    "${SEND_ENDPOINT}",
-    headers={"Authorization": "Bearer " + os.environ["HANSARIA_API_KEY"]},
-    json={
-        "toUserId": recipient["mobile"],
-        "text": ${messageJson},${senderId ? `\n        "fromUserId": ${JSON.stringify(senderId)},` : ""}
-    },
-    timeout=30,
-)
+def send_hansaria_message(recipient_mobile, text):
+    response = requests.post(
+        "${SEND_ENDPOINT}",
+        headers={"Authorization": "Bearer " + os.environ["HANSARIA_API_KEY"]},
+        json={
+            "toUserId": recipient_mobile,
+            "text": text,${senderId ? `\n            "fromUserId": ${JSON.stringify(senderId)},` : ""}
+        },
+        timeout=30,
+    )
+    result = response.json()
+    if not response.ok:
+        raise RuntimeError(result.get("error", f"Request failed: {response.status_code}"))
+    return result["message"]
 
-if not response.ok:
-    raise RuntimeError(response.json().get("error", f"Request failed: {response.status_code}"))
-print("Message sent:", response.json()["message"])`,
+def on_your_app_event(event):
+    # Map these fields to your app's event data.
+    return send_hansaria_message(
+        event["recipientMobile"],
+        event.get("messageText") or ${messageJson},
+    )`,
     PHP: `<?php
-$payload = [
-  "toUserId" => $recipient["mobile"],
-  "text" => ${messagePhp},${senderId ? `\n  "fromUserId" => ${phpString(senderId)},` : ""}
-];
+function sendHansariaMessage(string $recipientMobile, string $text): array {
+  $payload = [
+    "toUserId" => $recipientMobile,
+    "text" => $text,${senderId ? `\n    "fromUserId" => ${phpString(senderId)},` : ""}
+  ];
 
-$ch = curl_init("${SEND_ENDPOINT}");
-curl_setopt_array($ch, [
-  CURLOPT_POST => true,
-  CURLOPT_HTTPHEADER => [
-    "Authorization: Bearer " . getenv("HANSARIA_API_KEY"),
-    "Content-Type: application/json"
-  ],
-  CURLOPT_POSTFIELDS => json_encode($payload),
-  CURLOPT_RETURNTRANSFER => true
-]);
-$body = curl_exec($ch);
-if ($body === false) {
-  throw new RuntimeException(curl_error($ch));
+  $ch = curl_init("${SEND_ENDPOINT}");
+  curl_setopt_array($ch, [
+    CURLOPT_POST => true,
+    CURLOPT_HTTPHEADER => [
+      "Authorization: Bearer " . getenv("HANSARIA_API_KEY"),
+      "Content-Type: application/json"
+    ],
+    CURLOPT_POSTFIELDS => json_encode($payload),
+    CURLOPT_RETURNTRANSFER => true
+  ]);
+  $body = curl_exec($ch);
+  if ($body === false) {
+    throw new RuntimeException(curl_error($ch));
+  }
+  $status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+  curl_close($ch);
+  $result = json_decode($body, true);
+  if ($status < 200 || $status >= 300) {
+    throw new RuntimeException($result["error"] ?? "Request failed: " . $status);
+  }
+  return $result["message"];
 }
-$status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-curl_close($ch);
-$result = json_decode($body, true);
-if ($status < 200 || $status >= 300) {
-  throw new RuntimeException($result["error"] ?? "Request failed: " . $status);
-}
-echo "Message sent";`,
+
+function onYourAppEvent(array $event): array {
+  // Map these fields to your app's event data.
+  return sendHansariaMessage(
+    $event["recipientMobile"],
+    $event["messageText"] ?? ${messagePhp}
+  );
+}`,
   };
 
   const bulkSnippets: Record<CodeLanguage, string> = {
@@ -304,7 +332,11 @@ echo $body;`,
         Copy server-side code that sends your message text directly. Set{" "}
         <code>toUserId</code> to the recipient&apos;s mobile field in your app.
         This sends an in-app HansariaConnect message, not carrier SMS; each
-        number must belong to a registered HansariaConnect account.
+        number must belong to a registered HansariaConnect account. Call the
+        function from your app&apos;s server-side event handler and map
+        <code>recipientMobile</code> and <code>text</code> to that event&apos;s
+        data. Paste the generated secret for your primary API key below, not
+        its ID; the secret is shown only once when the key is created.
       </p>
 
       <div className="mt-4 grid gap-3">
@@ -327,14 +359,14 @@ echo $body;`,
           )}
         </label>
         <label className="grid gap-1 text-sm font-medium text-slate-700 dark:text-slate-200">
-          API key
+          Primary API key secret
           <span className="flex gap-2">
             <input
               type={showApiKey ? "text" : "password"}
               autoComplete="off"
               value={apiKey}
               onChange={(event) => setApiKey(event.target.value.trim())}
-              placeholder="Paste your send-enabled API key"
+              placeholder="Paste the generated primary key secret"
               className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
             <button

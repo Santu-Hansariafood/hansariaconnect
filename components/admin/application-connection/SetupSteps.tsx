@@ -35,10 +35,11 @@ export default function SetupSteps({
         </button>
       </li>
       <li className="rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800">
-        <p className="font-semibold text-slate-900 dark:text-slate-100">2. Use your app&apos;s message text</p>
+        <p className="font-semibold text-slate-900 dark:text-slate-100">2. Connect your app event</p>
         <p className="mt-1 text-sm leading-6 text-slate-600 dark:text-slate-400">
-          No template is needed. The integration code below sends the text
-          supplied by your other application directly.
+          Call the integration from your app&apos;s server when an event occurs,
+          such as an order update. Map the event&apos;s registered mobile number
+          and message text into the sample code below. No template is needed.
         </p>
       </li>
       <li className="rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800">
