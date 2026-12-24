@@ -1,7 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Check, CheckCheck, Phone, Reply, Send } from "lucide-react";
+import {
+  Check,
+  CheckCheck,
+  MessageCircle,
+  Phone,
+  Reply,
+  Send,
+} from "lucide-react";
 import {
   getTemplateVariableNames,
   renderMessageTemplate,
@@ -177,8 +184,9 @@ export default function WhatsAppTemplateBuilder({
     setIsLoadingRecipients(true);
     setSendResult(null);
     try {
+      const workspaceId = template?.adminId || adminId;
       const response = await fetch(
-        `/api/admin/sender-accounts?adminId=${encodeURIComponent(adminId)}`,
+        `/api/admin/sender-accounts?adminId=${encodeURIComponent(workspaceId)}`,
         { cache: "no-store" },
       );
       const result = (await response.json().catch(() => null)) as {
@@ -314,32 +322,63 @@ export default function WhatsAppTemplateBuilder({
     return (
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900">
         <h3 className="font-semibold text-slate-900 dark:text-slate-100">
-          Template message builder
+          HFConnect Template
         </h3>
         <p className="mt-1 text-sm leading-6 text-slate-600 dark:text-slate-400">
-          This builder is only for saved templates. To send inline text without
-          creating a template, use the integration code above.
+          Create and save a template to preview it, test single or bulk sends,
+          and copy ready-to-use API requests for your other app.
         </p>
         <button
           type="button"
           onClick={onCreateTemplate}
           className={`mt-3 rounded-lg px-4 py-2 text-sm font-semibold text-white ${accentSolid}`}
         >
-          Create optional template
+          Create message template
         </button>
       </section>
     );
   }
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900">
-      <h3 className="font-semibold text-slate-900 dark:text-slate-100">Template message builder</h3>
-      <p className="mt-1 text-sm leading-6 text-slate-600 dark:text-slate-400">
-        Pick a template, fill the sample values, and preview the exact message
-        your other app will deliver. Send a test before wiring your code.
-      </p>
+    <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900">
+      <header className="flex items-center gap-3 bg-[#075e54] px-5 py-4 text-white">
+        <span className="flex h-11 w-11 items-center justify-center rounded-full bg-white/15">
+          <MessageCircle className="h-6 w-6" aria-hidden="true" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h3 className="font-semibold">HFConnect Template</h3>
+          <p className="mt-0.5 text-xs text-emerald-100">
+            Incoming webhook · Your app to HansariaConnect
+          </p>
+        </div>
+        <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold">
+          API
+        </span>
+      </header>
 
-      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+      <div className="space-y-4 bg-[#efeae2] p-4 sm:p-6">
+        <div className="mx-auto max-w-4xl space-y-4">
+          <div className="rounded-2xl border border-white/70 bg-white/90 p-4 shadow-sm">
+            <p className="text-sm font-semibold text-slate-900">
+              Configure a webhook in your other app
+            </p>
+            <p className="mt-1 text-sm leading-6 text-slate-600">
+              When an event occurs, have your app&apos;s server send an HTTP
+              POST with the template and recipient data. Keep the API key on
+              your server and pass it as a Bearer token.
+            </p>
+            <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+              <span className="rounded-md bg-emerald-100 px-2 py-1 font-bold text-emerald-800">
+                POST
+              </span>
+              <code className="break-all rounded-md bg-slate-100 px-2 py-1 text-slate-800">
+                {API_BASE_URL}/api/v1/messages/
+                {recipientMode === "single" ? "send" : "bulk"}
+              </code>
+            </div>
+          </div>
+
+      <div className="mt-4 grid gap-3 rounded-2xl border border-white/70 bg-white/90 p-4 shadow-sm sm:grid-cols-2">
         <label className="grid gap-1 text-sm font-medium text-slate-700 dark:text-slate-200">
           Template
           <select
@@ -371,7 +410,7 @@ export default function WhatsAppTemplateBuilder({
       </div>
 
       {variableNames.length ? (
-        <div className="mt-4">
+        <div className="mt-4 rounded-2xl border border-white/70 bg-white/90 p-4 shadow-sm">
           <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
             Sample values
           </h4>
@@ -404,14 +443,14 @@ export default function WhatsAppTemplateBuilder({
           </div>
         </div>
       ) : (
-        <p className="mt-4 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+        <p className="mt-4 rounded-2xl border border-white/70 bg-white/90 px-4 py-3 text-xs text-slate-500 shadow-sm">
           This template has no placeholders.
         </p>
       )}
 
-      <div className="mt-4">
-        <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Preview</h4>
-        <div className="mt-2 rounded-2xl bg-[#efeae2] p-4">
+      <div className="mt-4 rounded-2xl border border-white/70 bg-white/90 p-4 shadow-sm">
+        <h4 className="text-sm font-semibold text-slate-900">WhatsApp-style preview</h4>
+        <div className="mt-2 rounded-2xl bg-[#d7e3dc] p-4">
           <div className="mx-auto max-w-sm">
             <div className="rounded-2xl rounded-tr-sm bg-[#d9fdd3] px-3 py-2 shadow-sm">
               {renderedHeader && (
@@ -452,17 +491,17 @@ export default function WhatsAppTemplateBuilder({
         </div>
       </div>
 
-      <div className="mt-4 rounded-xl bg-slate-950 p-4 text-xs text-slate-100">
+      <div className="mt-4 rounded-2xl bg-slate-950 p-4 text-xs text-slate-100 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h4 className="font-semibold text-white">
-            Send this from your other app
+            Webhook request · your app to HansariaConnect
           </h4>
           <button
             type="button"
             onClick={copyRequest}
             className="rounded-md bg-white px-3 py-1.5 font-semibold text-slate-900 hover:bg-slate-200"
           >
-            Copy request
+            Copy webhook request
           </button>
         </div>
         <pre className="mt-3 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-black/30 p-3">
@@ -473,7 +512,7 @@ export default function WhatsAppTemplateBuilder({
         </p>
       </div>
 
-      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+      <div className="mt-4 grid gap-3 rounded-2xl border border-white/70 bg-white/90 p-4 shadow-sm sm:grid-cols-2">
         <label className="grid gap-1 text-sm font-medium text-slate-700 dark:text-slate-200">
           Recipients
           <select
@@ -568,26 +607,47 @@ export default function WhatsAppTemplateBuilder({
         </label>
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-3">
+      <div className="mt-3 flex flex-wrap items-center gap-3 rounded-2xl bg-[#f0f2f5] p-3">
         <button
           type="button"
           onClick={sendTestMessage}
           disabled={isSending}
-          className={`flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:bg-slate-400 ${accentSolid}`}
+          aria-label={
+            recipientMode === "single"
+              ? "Send test message"
+              : `Queue bulk test for ${recipients.length} recipients`
+          }
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#00a884] text-white shadow-sm transition hover:bg-[#008f72] disabled:cursor-not-allowed disabled:bg-slate-400"
         >
-          <Send className="h-4 w-4" />
-          {isSending ? "Sending..." : "Send test message"}
+          <Send className="h-5 w-5" aria-hidden="true" />
         </button>
         <span
           aria-live="polite"
-          className={`text-sm ${sendResult?.ok ? "text-emerald-700 dark:text-emerald-300" : "text-red-700 dark:text-red-300"}`}
+          className={`min-w-0 flex-1 text-sm ${
+            sendResult
+              ? sendResult.ok
+                ? "text-emerald-800"
+                : "text-red-700"
+              : "text-slate-600"
+          }`}
         >
-          {sendResult?.text}
+          {isSending
+            ? recipientMode === "single"
+              ? "Sending your test message..."
+              : "Queueing your bulk test..."
+            : sendResult?.text ||
+              (recipientMode === "single"
+                ? "Send a test to one registered account"
+                : `Queue a test for ${recipients.length} registered account(s)`)}
         </span>
       </div>
-      <p className="mt-2 text-xs leading-5 text-slate-500 dark:text-slate-400">
-        The key is used in this page only and is never saved by HansariaConnect.
+      <p className="mt-2 px-1 text-xs leading-5 text-slate-600">
+        This WhatsApp-inspired interface sends HansariaConnect in-app chat
+        messages, not WhatsApp messages or carrier SMS. The key is used in this
+        page only and is never saved by HansariaConnect.
       </p>
+        </div>
+      </div>
     </section>
   );
 }

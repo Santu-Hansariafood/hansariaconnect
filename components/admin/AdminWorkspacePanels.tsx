@@ -6,6 +6,7 @@ import type { TemplateActionButton } from "@/lib/templateActionButtons";
 import { adminFieldClass } from "@/components/admin/adminConstants";
 import TemplateActionButtonsEditor from "@/components/admin/TemplateActionButtonsEditor";
 import TemplateApiIntegrationExample from "@/components/admin/TemplateApiIntegrationExample";
+import WhatsAppTemplateBuilder from "@/components/admin/application-connection/WhatsAppTemplateBuilder";
 
 export interface AdminMessageTemplate {
   _id: string;
@@ -212,6 +213,7 @@ export function AdminTemplatesPanel({
           </label>
         )}
         <input
+          id="template-name"
           value={templateName}
           onChange={(event) => setTemplateName(event.target.value)}
           placeholder="Template name"
@@ -645,6 +647,16 @@ export function AdminTemplatesPanel({
             No templates yet.
           </div>
         )}
+      </div>
+      <div className="lg:col-span-2">
+        <WhatsAppTemplateBuilder
+          adminId={templates[0]?.adminId || ownerAdminId}
+          templates={templates}
+          isPlatformAdmin={isPlatformAdmin}
+          onCreateTemplate={() =>
+            document.getElementById("template-name")?.focus()
+          }
+        />
       </div>
     </div>
   );
