@@ -1,6 +1,6 @@
 const CACHE_NAME = "hansariaconnect-shell-v1";
 const SYNC_DATABASE_NAME = "hansariaconnect-sync";
-const SYNC_DATABASE_VERSION = 1;
+const SYNC_DATABASE_VERSION = 2;
 const OUTBOUND_STORE_NAME = "outbound-messages";
 const OUTBOUND_SYNC_TAG = "hansariaconnect-outbound-messages";
 const PERIODIC_SYNC_TAG = "hansariaconnect-refresh";
@@ -21,12 +21,82 @@ self.addEventListener("message", (event) => {
   }
 });
 
+/*
+ * The browser fires `pushsubscriptionchange` when a push subscription expires
+ * or is rotated by the push service (e.g. FCM credential refresh). Without
+ * re-subscribing here, the app silently stops receiving background alerts even
+ * though everything else still looks fine. We re-subscribe with the existing
+ * application server key and POST the fresh endpoint to the server.
+ */
+self.addEventListener("pushsubscriptionchange", (event) => {
+  event.waitUntil(
+    (async () => {
+      try {
+        const registration = await self.registration;
+        const oldSubscription = event.oldSubscription
+          ? event.oldSubscription
+          : await registration.pushManager.getSubscription();
+
+        if (oldSubscription) {
+          try {
+            await oldSubscription.unsubscribe();
+          } catch {
+            /* The old subscription may already be gone. */
+          }
+        }
+
+        const options = oldSubscription?.options || {
+          userVisibleOnly: true,
+        };
+        const newSubscription = await registration.pushManager.subscribe(
+          options,
+        );
+
+        const json = newSubscription.toJSON();
+        await fetch("/api/push/subscribe", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({
+            endpoint: newSubscription.endpoint,
+            keys: {
+              p256dh: json.keys?.p256dh,
+              auth: json.keys?.auth,
+            },
+          }),
+        });
+      } catch (error) {
+        console.error(
+          "[sw] pushsubscriptionchange re-subscribe failed:",
+          error,
+        );
+      }
+    })(),
+  );
+});
+
 const notifyClients = async (message) => {
   const clients = await self.clients.matchAll({
     type: "window",
     includeUncontrolled: true,
   });
   clients.forEach((client) => client.postMessage(message));
+};
+
+const toAbsoluteUrl = (value) => {
+  if (!value) return undefined;
+  if (
+    /^https?:\/\//i.test(value) ||
+    String(value).startsWith("data:") ||
+    String(value).startsWith("blob:")
+  ) {
+    return value;
+  }
+  try {
+    return new URL(value, self.location.origin).href;
+  } catch {
+    return value;
+  }
 };
 
 const openSyncDatabase = () =>
@@ -39,6 +109,9 @@ const openSyncDatabase = () =>
           keyPath: "clientMessageId",
         });
         store.createIndex("userId", "userId");
+      }
+      if (!database.objectStoreNames.contains(LAST_UNREAD_STORE)) {
+        database.createObjectStore(LAST_UNREAD_STORE);
       }
     };
     request.onsuccess = () => resolve(request.result);
@@ -143,24 +216,118 @@ self.addEventListener("sync", (event) => {
   }
 });
 
+/*
+ * Periodic Background Sync is a best-effort Chrome/Edge feature that lets the
+ * service worker wake up on a roughly 15-minute cadence. We use it to refresh
+ * cached data AND, as a fallback when Web Push did not reach the device, to
+ * surface a notification for any new unread messages discovered. The last-seen
+ * unread total is persisted in IndexedDB so we can detect a delta even after
+ * the service worker is terminated and restarted.
+ */
+const LAST_UNREAD_STORE = "last-unread";
+const LAST_UNREAD_KEY = "total";
+
+const getLastUnreadTotal = async () => {
+  try {
+    const database = await openSyncDatabase();
+    try {
+      return await new Promise((resolve, reject) => {
+        const request = database
+          .transaction(LAST_UNREAD_STORE, "readonly")
+          .objectStore(LAST_UNREAD_STORE)
+          .get(LAST_UNREAD_KEY);
+        request.onsuccess = () => resolve(Number(request.result || 0));
+        request.onerror = () =>
+          reject(request.error || new Error("Could not read last unread total"));
+      });
+    } finally {
+      database.close();
+    }
+  } catch {
+    return 0;
+  }
+};
+
+const setLastUnreadTotal = async (total) => {
+  try {
+    const database = await openSyncDatabase();
+    try {
+      await new Promise((resolve, reject) => {
+        const transaction = database.transaction(LAST_UNREAD_STORE, "readwrite");
+        transaction.objectStore(LAST_UNREAD_STORE).put(total, LAST_UNREAD_KEY);
+        transaction.oncomplete = resolve;
+        transaction.onerror = () =>
+          reject(transaction.error || new Error("Could not store last unread total"));
+      });
+    } finally {
+      database.close();
+    }
+  } catch {
+    /* ignore */
+  }
+};
+
 self.addEventListener("periodicsync", (event) => {
   if (event.tag !== PERIODIC_SYNC_TAG) return;
 
   event.waitUntil(
-    Promise.all(
-      ["/api/conversations", "/api/status", "/api/unread-counts"].map(
-        async (url) => {
-          const response = await fetch(url, {
-            credentials: "include",
-            cache: "no-store",
-          });
-          if (response.status === 401) return;
-          if (!response.ok) {
-            throw new Error(`Background refresh ${url} returned HTTP ${response.status}`);
+    (async () => {
+      const results = await Promise.allSettled(
+        ["/api/conversations", "/api/status", "/api/unread-counts"].map(
+          async (url) => {
+            const response = await fetch(url, {
+              credentials: "include",
+              cache: "no-store",
+            });
+            if (response.status === 401) return null;
+            if (!response.ok) {
+              throw new Error(
+                `Background refresh ${url} returned HTTP ${response.status}`,
+              );
+            }
+            if (url === "/api/unread-counts") return response.json();
+            return null;
+          },
+        ),
+      );
+
+      const unreadResult = results[2];
+      if (unreadResult.status === "fulfilled" && unreadResult.value) {
+        const data = unreadResult.value;
+        const total = Number(data?.total || 0);
+        const lastTotal = await getLastUnreadTotal();
+
+        if (total > lastTotal && total > 0) {
+          const delta = total - lastTotal;
+          try {
+            await self.registration.showNotification("HansariaConnect", {
+              body:
+                delta > 1
+                  ? `You have ${delta} new messages`
+                  : "You have 1 new message",
+              icon: toAbsoluteUrl("/favicon/android-chrome-192x192.png"),
+              badge: toAbsoluteUrl("/favicon/android-chrome-192x192.png"),
+              tag: "periodic-unread-summary",
+              renotify: true,
+              silent: false,
+              requireInteraction: false,
+              vibrate: [0, 200, 100, 200],
+              timestamp: Date.now(),
+              data: { url: "/chat" },
+            });
+          } catch (error) {
+            console.error(
+              "[sw] Could not show periodic unread notification:",
+              error,
+            );
           }
-        },
-      ),
-    ).then(() => notifyClients({ type: "BACKGROUND_SYNC_COMPLETE" })),
+        }
+
+        await setLastUnreadTotal(total);
+      }
+
+      await notifyClients({ type: "BACKGROUND_SYNC_COMPLETE" });
+    })(),
   );
 });
 
@@ -174,12 +341,13 @@ self.addEventListener("fetch", (event) => {
 /*
  * Web Push: raised while the app is minimised or closed — the push service
  * wakes this worker over the internet, so the alert arrives even though no page
- * or socket is alive. When a page of this app is still running, the push is
- * relayed to it and the page rings the recipient's own chosen tone, so the
- * notification we show here stays silent to avoid a second sound; only when no
- * page answers do we fall back to the device's own notification tone via
- * `silent: false`. Consecutive messages of one chat share a tag and stack into
- * a single notification whose body counts them, like a native messaging app.
+ * or socket is alive. The server only sends a push when the recipient is not
+ * actively viewing the chat (per Redis visibility), so this notification is the
+ * primary alert. It plays the device's own notification tone via `silent`
+ * (which is `false` unless the recipient chose the "none" ringtone) and
+ * vibrates when enabled. Consecutive messages of one chat share a tag and
+ * stack into a single notification whose body counts them, like a native
+ * messaging app.
  */
 self.addEventListener("push", (event) => {
   let payload = {};
@@ -189,22 +357,6 @@ self.addEventListener("push", (event) => {
   } catch {
     payload = { body: event.data ? event.data.text() : "" };
   }
-
-  const toAbsoluteUrl = (value) => {
-    if (!value) return undefined;
-    if (
-      /^https?:\/\//i.test(value) ||
-      String(value).startsWith("data:") ||
-      String(value).startsWith("blob:")
-    ) {
-      return value;
-    }
-    try {
-      return new URL(value, self.location.origin).href;
-    } catch {
-      return value;
-    }
-  };
 
   const title = payload.title || "HansariaConnect";
   const icon =

@@ -523,10 +523,14 @@ export default function NotificationManager({
         return;
       }
 
+      // The app is in the background. When push is dispatched the service
+      // worker shows the notification and rings, but it cannot update the
+      // PWA home-screen badge — so always bump the local unread counter and
+      // refresh the badge here.
       if (!pushWillDisplay) {
         void playRingtone(preferences.ringtone || "whatsapp");
-        bumpUnread(`${payload.kind}-${payload.chatId}`);
       }
+      bumpUnread(`${payload.kind}-${payload.chatId}`);
     };
   }, [
     adminUserId,
