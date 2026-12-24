@@ -128,18 +128,23 @@ export default function WhatsAppTemplateBuilder({
   const payload = template
     ? {
         adminId: template.adminId,
-        templateName: template.name,
+        templateId: template._id,
         language: activeLanguage,
         toUserId: recipient.trim() || "RECIPIENT_MOBILE",
         ...(senderUserId.trim() ? { fromUserId: senderUserId.trim() } : {}),
         variables: values,
       }
     : null;
+  const connectionDetails = `HFCONNECT_PROFILE_ID=${JSON.stringify(template?.adminId || adminId)}
+HFCONNECT_API_KEY=YOUR_API_KEY
+HFCONNECT_TEMPLATE_ID=${JSON.stringify(template?._id || "YOUR_TEMPLATE_ID")}
+HFCONNECT_SINGLE_SEND_URL=${API_BASE_URL}/api/v1/messages/send
+HFCONNECT_BULK_SEND_URL=${API_BASE_URL}/api/v1/messages/bulk`;
   const requestExample =
     payload === null
       ? ""
       : `curl -X POST "${API_BASE_URL}/api/v1/messages/send" \\
-  -H "Authorization: Bearer $HANSARIA_API_KEY" \\
+  -H "Authorization: Bearer $HFCONNECT_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '${JSON.stringify(payload, null, 2)}'`;
 
@@ -153,7 +158,7 @@ export default function WhatsAppTemplateBuilder({
             JSON.stringify(
               {
                 adminId: template.adminId,
-                templateName: template.name,
+                templateId: template._id,
                 ...(senderUserId.trim()
                   ? { fromUserId: senderUserId.trim() }
                   : {}),
@@ -171,13 +176,27 @@ export default function WhatsAppTemplateBuilder({
             ),
           );
 
-  const copyRequest = async () => {
+  const copyText = async (value: string, label: string) => {
     try {
-      await navigator.clipboard.writeText(activeRequestExample);
-      setCopyStatus("Request copied.");
+      await navigator.clipboard.writeText(value);
+      setCopyStatus(`${label} copied.`);
     } catch {
-      setCopyStatus("Copy failed. Select the request and copy it manually.");
+      setCopyStatus(
+        `Copy failed. Select the ${label.toLowerCase()} and copy it manually.`,
+      );
     }
+  };
+
+  const copyRequest = () => copyText(activeRequestExample, "Webhook request");
+  const copyConnectionDetails = () =>
+    copyText(connectionDetails, "Connection details");
+
+  const copyApiKey = () => {
+    if (!apiKey.trim()) {
+      setCopyStatus("Paste an API key before copying it.");
+      return;
+    }
+    return copyText(apiKey.trim(), "API key");
   };
 
   const selectAllAccounts = async () => {
@@ -263,7 +282,7 @@ export default function WhatsAppTemplateBuilder({
           ? payload
           : {
               adminId: template.adminId,
-              templateName: template.name,
+              templateId: template._id,
               ...(senderUserId.trim()
                 ? { fromUserId: senderUserId.trim() }
                 : {}),
@@ -375,6 +394,41 @@ export default function WhatsAppTemplateBuilder({
                 {API_BASE_URL}/api/v1/messages/
                 {recipientMode === "single" ? "send" : "bulk"}
               </code>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-white/70 bg-white/90 p-4 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h4 className="text-sm font-semibold text-slate-900">
+                  Connection values
+                </h4>
+                <p className="mt-1 text-xs leading-5 text-slate-600">
+                  Profile ID maps to <code>adminId</code>; Template ID selects
+                  the saved template. Keep the API key in your other app&apos;s
+                  server environment.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={copyConnectionDetails}
+                className="rounded-lg bg-[#075e54] px-3 py-2 text-xs font-semibold text-white hover:bg-[#064e46]"
+              >
+                Copy connection values
+              </button>
+            </div>
+            <pre className="mt-3 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-slate-950 p-3 text-xs leading-5 text-slate-100">
+              <code>{connectionDetails}</code>
+            </pre>
+            <div className="mt-3 grid gap-2 text-xs sm:grid-cols-2">
+              <p className="rounded-lg bg-slate-100 p-2 text-slate-700">
+                <span className="font-semibold">Profile ID:</span>{" "}
+                <code className="break-all">{template.adminId}</code>
+              </p>
+              <p className="rounded-lg bg-slate-100 p-2 text-slate-700">
+                <span className="font-semibold">Template ID:</span>{" "}
+                <code className="break-all">{template._id}</code>
+              </p>
             </div>
           </div>
 
@@ -581,7 +635,7 @@ export default function WhatsAppTemplateBuilder({
           </span>
         </label>
         <label className="grid gap-1 text-sm font-medium text-slate-700 sm:col-span-2 dark:text-slate-200">
-          Workspace API key
+          API key
           <div className="flex gap-2">
             <input
               type={isApiKeyVisible ? "text" : "password"}
@@ -598,6 +652,14 @@ export default function WhatsAppTemplateBuilder({
               className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800"
             >
               {isApiKeyVisible ? "Hide" : "Show"}
+            </button>
+            <button
+              type="button"
+              onClick={() => void copyApiKey()}
+              disabled={!apiKey.trim()}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-600 dark:text-slate-200"
+            >
+              Copy key
             </button>
           </div>
           <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
