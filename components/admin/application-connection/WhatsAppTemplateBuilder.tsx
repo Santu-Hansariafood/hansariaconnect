@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   Check,
   CheckCheck,
+  LoaderCircle,
   MessageCircle,
   Phone,
   Reply,
@@ -16,7 +17,11 @@ import {
 import { getLocalizedTemplateText } from "@/lib/templateTranslations";
 import type { BuilderTemplate } from "./types";
 
-type SendResult = { ok: boolean; text: string };
+type SendResult = {
+  ok: boolean;
+  text: string;
+  kind: "info" | "sent" | "queued" | "error";
+};
 
 const API_BASE_URL = "https://hfconnect.in";
 
@@ -232,12 +237,14 @@ HFCONNECT_BULK_SEND_URL=${API_BASE_URL}/api/v1/messages/bulk`;
       setRecipientMode("multiple");
       setSendResult({
         ok: true,
+        kind: "info",
         text: `Selected the mobile numbers for all ${mobileNumbers.length} workspace accounts. Sending here delivers in-app chat messages, not carrier SMS.`,
       });
     } catch (error: unknown) {
       console.error("[admin] Failed to select all workspace accounts:", error);
       setSendResult({
         ok: false,
+        kind: "error",
         text:
           error instanceof Error
             ? error.message
@@ -253,6 +260,7 @@ HFCONNECT_BULK_SEND_URL=${API_BASE_URL}/api/v1/messages/bulk`;
     if (!recipients.length) {
       setSendResult({
         ok: false,
+        kind: "error",
         text:
           recipientMode === "single"
             ? "Enter the recipient's registered mobile number."
@@ -263,6 +271,7 @@ HFCONNECT_BULK_SEND_URL=${API_BASE_URL}/api/v1/messages/bulk`;
     if (recipientMode === "multiple" && recipients.length > 1000) {
       setSendResult({
         ok: false,
+        kind: "error",
         text: "You can send to a maximum of 1,000 recipients at a time.",
       });
       return;
@@ -270,6 +279,7 @@ HFCONNECT_BULK_SEND_URL=${API_BASE_URL}/api/v1/messages/bulk`;
     if (!apiKey.trim()) {
       setSendResult({
         ok: false,
+        kind: "error",
         text: "Paste an API key created for this workspace.",
       });
       return;
@@ -318,15 +328,17 @@ HFCONNECT_BULK_SEND_URL=${API_BASE_URL}/api/v1/messages/bulk`;
       }
       setSendResult({
         ok: true,
+        kind: recipientMode === "single" ? "sent" : "queued",
         text:
           recipientMode === "single"
-            ? "Test message sent. Open the chat account to confirm it arrived."
+            ? "Message created. App notification follows the recipient's notification settings."
             : `Queued ${recipients.length} recipient(s). Job ID: ${result?.jobId || "unknown"}. Check ${result?.statusUrl || "the bulk job status endpoint"} for progress.`,
       });
     } catch (error: unknown) {
       console.error("[admin] Template test send failed:", error);
       setSendResult({
         ok: false,
+        kind: "error",
         text:
           error instanceof Error
             ? error.message
@@ -503,7 +515,14 @@ HFCONNECT_BULK_SEND_URL=${API_BASE_URL}/api/v1/messages/bulk`;
       )}
 
       <div className="mt-4 rounded-2xl border border-white/70 bg-white/90 p-4 shadow-sm">
-        <h4 className="text-sm font-semibold text-slate-900">WhatsApp-style preview</h4>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 className="text-sm font-semibold text-slate-900">
+            WhatsApp-style app notification preview
+          </h4>
+          <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-slate-600">
+            Preview
+          </span>
+        </div>
         <div className="mt-2 rounded-2xl bg-[#d7e3dc] p-4">
           <div className="mx-auto max-w-sm">
             <div className="rounded-2xl rounded-tr-sm bg-[#d9fdd3] px-3 py-2 shadow-sm">
@@ -522,7 +541,13 @@ HFCONNECT_BULK_SEND_URL=${API_BASE_URL}/api/v1/messages/bulk`;
               )}
               <p className="mt-1 flex items-center justify-end gap-1 text-[11px] text-[#667781]">
                 {clockTime}
-                <CheckCheck className="h-3.5 w-3.5 text-[#53bdeb]" />
+                {sendResult?.kind === "sent" ? (
+                  <CheckCheck className="h-3.5 w-3.5 text-[#53bdeb]" />
+                ) : sendResult?.kind === "queued" ? (
+                  <span className="font-medium">Queued</span>
+                ) : (
+                  <span>Preview only</span>
+                )}
               </p>
             </div>
             {Boolean(template.buttons?.length) && (
@@ -543,6 +568,11 @@ HFCONNECT_BULK_SEND_URL=${API_BASE_URL}/api/v1/messages/bulk`;
             )}
           </div>
         </div>
+        <p className="mt-2 text-xs leading-5 text-slate-600">
+          Sending creates the chat message and in-app alert. A device push is
+          sent only when the recipient&apos;s notification preferences and
+          device subscription allow it.
+        </p>
       </div>
 
       <div className="mt-4 rounded-2xl bg-slate-950 p-4 text-xs text-slate-100 shadow-sm">
@@ -567,21 +597,38 @@ HFCONNECT_BULK_SEND_URL=${API_BASE_URL}/api/v1/messages/bulk`;
       </div>
 
       <div className="mt-4 grid gap-3 rounded-2xl border border-white/70 bg-white/90 p-4 shadow-sm sm:grid-cols-2">
-        <label className="grid gap-1 text-sm font-medium text-slate-700 dark:text-slate-200">
-          Recipients
-          <select
-            value={recipientMode}
-            onChange={(event) =>
-              setRecipientMode(
-                event.target.value === "multiple" ? "multiple" : "single",
-              )
-            }
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+        <div className="grid content-start gap-2 text-sm font-medium text-slate-700 dark:text-slate-200">
+          <span>Send to</span>
+          <div
+            className="flex rounded-xl bg-slate-100 p-1 dark:bg-slate-800"
+            role="group"
+            aria-label="Choose message recipients"
           >
-            <option value="single">One recipient</option>
-            <option value="multiple">Multiple recipients</option>
-          </select>
-        </label>
+            {(["single", "multiple"] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => {
+                  setRecipientMode(mode);
+                  setSendResult(null);
+                }}
+                aria-pressed={recipientMode === mode}
+                className={`flex-1 rounded-lg px-3 py-2 text-sm font-semibold transition ${
+                  recipientMode === mode
+                    ? "bg-white text-[#075e54] shadow-sm dark:bg-slate-700 dark:text-emerald-300"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-300"
+                }`}
+              >
+                {mode === "single" ? "One account" : "Multiple accounts"}
+              </button>
+            ))}
+          </div>
+          {recipientMode === "multiple" && (
+            <span className="text-xs font-normal text-slate-500">
+              Up to 1,000 registered accounts per batch.
+            </span>
+          )}
+        </div>
         <div className="grid content-start gap-1 text-sm font-medium text-slate-700 dark:text-slate-200">
           <span>
             {recipientMode === "single"
@@ -673,15 +720,30 @@ HFCONNECT_BULK_SEND_URL=${API_BASE_URL}/api/v1/messages/bulk`;
         <button
           type="button"
           onClick={sendTestMessage}
-          disabled={isSending}
+          disabled={isSending || isLoadingRecipients}
+          aria-busy={isSending}
           aria-label={
             recipientMode === "single"
               ? "Send test message"
               : `Queue bulk test for ${recipients.length} recipients`
           }
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#00a884] text-white shadow-sm transition hover:bg-[#008f72] disabled:cursor-not-allowed disabled:bg-slate-400"
+          className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-full bg-[#00a884] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#008f72] disabled:cursor-not-allowed disabled:bg-slate-400"
         >
-          <Send className="h-5 w-5" aria-hidden="true" />
+          {isSending ? (
+            <LoaderCircle
+              className="h-5 w-5 animate-spin"
+              aria-hidden="true"
+            />
+          ) : (
+            <Send className="h-5 w-5" aria-hidden="true" />
+          )}
+          {isSending
+            ? recipientMode === "single"
+              ? "Sending..."
+              : "Queueing..."
+            : recipientMode === "single"
+              ? "Send message"
+              : `Send to ${recipients.length} accounts`}
         </button>
         <span
           aria-live="polite"
@@ -695,8 +757,8 @@ HFCONNECT_BULK_SEND_URL=${API_BASE_URL}/api/v1/messages/bulk`;
         >
           {isSending
             ? recipientMode === "single"
-              ? "Sending your test message..."
-              : "Queueing your bulk test..."
+              ? "Creating the chat message and notifying the recipient..."
+              : `Queueing ${recipients.length} chat messages for delivery...`
             : sendResult?.text ||
               (recipientMode === "single"
                 ? "Send a test to one registered account"
@@ -705,8 +767,8 @@ HFCONNECT_BULK_SEND_URL=${API_BASE_URL}/api/v1/messages/bulk`;
       </div>
       <p className="mt-2 px-1 text-xs leading-5 text-slate-600">
         This WhatsApp-inspired interface sends HansariaConnect in-app chat
-        messages, not WhatsApp messages or carrier SMS. The key is used in this
-        page only and is never saved by HansariaConnect.
+        messages and alerts, not WhatsApp messages or carrier SMS. The key is
+        used in this page only and is never saved by HansariaConnect.
       </p>
         </div>
       </div>
