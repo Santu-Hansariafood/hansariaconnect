@@ -149,6 +149,9 @@ export default function ConnectionApiTest({
   const usesPrimarySession = Boolean(selectedApiKey?.isPrimary);
   const activeSenderUserId =
     selectedApiKey?.senderUserId || senderUserId;
+  const activeSenderAccount = availableSenderAccounts.find(
+    (account) => account.id === activeSenderUserId,
+  );
   const [connectionChecks, setConnectionChecks] =
     useState<ConnectionChecks | null>(null);
 
@@ -548,7 +551,7 @@ export default function ConnectionApiTest({
           </span>
         </label>
         <label className="grid gap-1 text-sm font-medium text-slate-700 dark:text-slate-200">
-          Sender chat account ID
+          Sender phone number
           <select
             value={activeSenderUserId}
             onChange={(event) => setSenderUserId(event.target.value)}
@@ -562,23 +565,31 @@ export default function ConnectionApiTest({
             <option value="">
               {senderAccountsLoading
                 ? "Loading sender accounts..."
-                : "Select a sender account"}
+                : "Select a registered sender phone"}
             </option>
             {activeSenderUserId &&
               !availableSenderAccounts.some(
                 (account) => account.id === activeSenderUserId,
               ) && (
                 <option value={activeSenderUserId}>
-                  {activeSenderUserId} - bound to selected API key
+                  Bound sender (phone number unavailable)
                 </option>
               )}
             {availableSenderAccounts.map((account) => (
               <option key={account.id} value={account.id}>
-                {account.name} - ID {account.id}
-                {!account.adminId ? " - Unassigned" : ""}
+                {account.mobile}
               </option>
             ))}
           </select>
+          <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
+            Workspace Admin ID: <code>{selectedOwnerAdminId || "Unavailable"}</code>
+            <br />
+            Sender phone:{" "}
+            <code>
+              {activeSenderAccount?.mobile ||
+                (activeSenderUserId ? "Not available" : "Select a sender")}
+            </code>
+          </span>
           {currentSenderAccountsError ? (
             <span className="text-xs font-normal text-red-600 dark:text-red-300">
               {currentSenderAccountsError}
