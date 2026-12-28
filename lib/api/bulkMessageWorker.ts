@@ -195,13 +195,22 @@ export async function processNextBulkMessageRecipient(): Promise<boolean> {
       const sent = job.recipients.filter(
         (recipient) => recipient.status === "sent",
       ).length;
-      const failed = job.recipients.length - sent;
+      const failed = job.recipients.filter(
+        (recipient) => recipient.status === "failed",
+      ).length;
       await BulkMessageJob.updateOne(
         { _id: job._id },
         {
           $set: {
             status:
-              failed === 0 ? "completed" : sent === 0 ? "failed" : "partial",
+              failed === 0
+                ? "completed"
+                : sent === 0 &&
+                    !job.recipients.some(
+                      (recipient) => recipient.status === "skipped",
+                    )
+                  ? "failed"
+                  : "partial",
             completedAt: now,
           },
           $unset: { leaseUntil: 1, payload: 1 },
@@ -417,17 +426,26 @@ export async function processNextBulkMessageRecipient(): Promise<boolean> {
     const sent = updatedJob.recipients.filter(
       (item) => item.status === "sent",
     ).length;
+    const failed = updatedJob.recipients.filter(
+      (item) => item.status === "failed",
+    ).length;
     const pending = updatedJob.recipients.filter(
       (item) => item.status === "pending" || item.status === "processing",
     );
     if (!pending.length) {
-      const failed = updatedJob.recipients.length - sent;
       await BulkMessageJob.updateOne(
         { _id: job._id },
         {
           $set: {
             status:
-              failed === 0 ? "completed" : sent === 0 ? "failed" : "partial",
+              failed === 0
+                ? "completed"
+                : sent === 0 &&
+                    !updatedJob.recipients.some(
+                      (item) => item.status === "skipped",
+                    )
+                  ? "failed"
+                  : "partial",
             completedAt: new Date(),
           },
           $unset: { leaseUntil: 1, payload: 1 },

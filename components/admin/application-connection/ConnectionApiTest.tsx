@@ -608,6 +608,7 @@ async function sendTemplate({ toUserId, recipients, variables = {} }) {
         success?: boolean;
         error?: string;
         queued?: number;
+        skipped?: number;
         jobId?: string;
       } | null;
       if (!response.ok || !result?.success) {
@@ -620,8 +621,10 @@ async function sendTemplate({ toUserId, recipients, variables = {} }) {
           "No bulk job was created. Check that recipients are registered and are not the sender account.",
         );
       }
+      const queuedCount = result.queued ?? recipients.length;
+      const skippedCount = result.skipped ?? 0;
       setStatus(
-        `Queued ${result.queued || recipients.length} recipient(s). Job ${result.jobId} will appear under In-app message history > Bulk send jobs.`,
+        `Queued ${queuedCount} recipient(s); skipped ${skippedCount} unregistered or ineligible recipient(s). Job ${result.jobId} will appear under In-app message history > Bulk send jobs.`,
       );
     } catch (cause: unknown) {
       setError(

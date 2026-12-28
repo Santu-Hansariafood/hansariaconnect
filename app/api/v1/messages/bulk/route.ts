@@ -287,6 +287,17 @@ export async function POST(req: NextRequest) {
     const validTargets = recipientTargets.filter(
       (target): target is NonNullable<typeof target> => target !== null,
     );
+    const targetKeys = validTargets.map((target) =>
+      target.mobile
+        ? `mobile:${target.mobile}`
+        : `user:${target.userId?.toLowerCase()}`,
+    );
+    if (new Set(targetKeys).size !== targetKeys.length) {
+      return NextResponse.json(
+        { success: false, error: "Each recipient may only appear once per batch" },
+        { status: 400 },
+      );
+    }
     const recipientIds = validTargets.flatMap((target) =>
       target.userId ? [target.userId] : [],
     );
@@ -315,30 +326,25 @@ export async function POST(req: NextRequest) {
         : target.mobile
           ? profilesByMobile.get(target.mobile)
           : undefined;
-      return profile
-        ? {
-            ...target.recipient,
-            toUserId: String(profile._id),
-            recipientInput: String(
-              target.recipient.toUserId || target.recipient.userId || "",
-            ),
-          }
-        : null;
+      return {
+        target,
+        profile,
+        recipientInput: String(
+          target.recipient.toUserId || target.recipient.userId || "",
+        ),
+      };
     });
-    if (resolvedRecipients.some((recipient) => !recipient)) {
-      return NextResponse.json(
-        { success: false, error: "One or more recipients do not exist" },
-        { status: 400 },
-      );
-    }
-    const validRecipients = resolvedRecipients.filter(
-      (recipient): recipient is NonNullable<typeof recipient> =>
-        recipient !== null,
+    const knownRecipients = resolvedRecipients.filter(
+      (item): item is typeof item & { profile: NonNullable<typeof item.profile> } =>
+        Boolean(item.profile),
+    );
+    const unknownRecipients = resolvedRecipients.filter(
+      (item) => !item.profile,
     );
     const uniqueRecipientIds = new Set(
-      validRecipients.map((recipient) => String(recipient.toUserId)),
+      knownRecipients.map((item) => String(item.profile._id)),
     );
-    if (uniqueRecipientIds.size !== validRecipients.length) {
+    if (uniqueRecipientIds.size !== knownRecipients.length) {
       return NextResponse.json(
         { success: false, error: "Each recipient may only appear once per batch" },
         { status: 400 },
@@ -360,13 +366,37 @@ export async function POST(req: NextRequest) {
       fileName: string;
       fileSize: string;
     }> = [];
+    const skippedRecipients: Array<{
+      recipient: string;
+      toUserId: string;
+      status: "skipped";
+      attempts: number;
+      error: string;
+    }> = unknownRecipients.map(({ target }) => ({
+      recipient: target.mobile || String(target.userId || ""),
+      toUserId: "",
+      status: "skipped",
+      attempts: 0,
+      error: "Recipient is not registered in HansariaConnect; no message was sent.",
+    }));
 
-    for (const recipient of validRecipients) {
-      const toUserId = String(recipient.toUserId || recipient.userId);
-      if (toUserId === senderId) continue;
+    for (const { target, profile, recipientInput } of knownRecipients) {
+      const toUserId = String(profile._id);
+      if (toUserId === senderId) {
+        skippedRecipients.push({
+          recipient: recipientInput,
+          toUserId,
+          status: "skipped",
+          attempts: 0,
+          error: "Cannot send a message to the sender account.",
+        });
+        continue;
+      }
 
       const language =
-        (recipient.language || recipientLanguages.get(toUserId) || "en").toLowerCase();
+        (target.recipient.language ||
+          recipientLanguages.get(toUserId) ||
+          "en").toLowerCase();
       const recipientTemplateText = savedTemplate
         ? joinTemplateParts(
             savedTemplate.subject || savedTemplate.header,
@@ -380,7 +410,7 @@ export async function POST(req: NextRequest) {
         : templateText;
       const { text, missingVariables } = renderMessageTemplate(
         recipientTemplateText,
-        recipient.variables,
+        target.recipient.variables,
       );
       if (missingVariables.length) {
         return NextResponse.json(
@@ -397,14 +427,14 @@ export async function POST(req: NextRequest) {
           { status: 400 },
         );
       }
-      const attachment = recipient.attachment;
+      const attachment = target.recipient.attachment;
       if (!text.trim() && !attachment) continue;
 
       const attachmentValues = attachment
         ? [
-            renderMessageTemplate(attachment.mediaUrl, recipient.variables),
-            renderMessageTemplate(attachment.fileName || "", recipient.variables),
-            renderMessageTemplate(attachment.fileSize || "", recipient.variables),
+            renderMessageTemplate(attachment.mediaUrl, target.recipient.variables),
+            renderMessageTemplate(attachment.fileName || "", target.recipient.variables),
+            renderMessageTemplate(attachment.fileSize || "", target.recipient.variables),
           ]
         : [];
       const missingAttachmentVariables = Array.from(
@@ -441,7 +471,7 @@ export async function POST(req: NextRequest) {
       }
 
       preparedMessages.push({
-        recipient: String(recipient.recipientInput || toUserId),
+        recipient: String(recipientInput || toUserId),
         toUserId,
         text,
         type: attachment?.type || "text",
@@ -451,10 +481,12 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    if (!preparedMessages.length) {
+    if (!preparedMessages.length && !skippedRecipients.length) {
       const response = NextResponse.json({
         success: true,
         sent: 0,
+        queued: 0,
+        skipped: 0,
         template: savedTemplateName,
       });
       applyApiRateLimitHeaders(response.headers, rateLimit);
@@ -480,16 +512,36 @@ export async function POST(req: NextRequest) {
     }
 
     const jobId = new Types.ObjectId();
-    const jobPayload = JSON.stringify(
-      preparedMessages.map((item) => ({
+    const jobRecipients = [
+      ...preparedMessages.map((item) => ({
+        recipient: item.recipient,
         toUserId: item.toUserId,
-        text: item.text,
-        mediaUrl: item.mediaUrl,
-        fileName: item.fileName,
-        fileSize: item.fileSize,
-        type: item.type,
-        buttons: savedTemplate?.buttons || [],
+        status: "pending" as const,
+        attempts: 0,
       })),
+      ...skippedRecipients,
+    ];
+    const jobPayload = JSON.stringify(
+      [
+        ...preparedMessages.map((item) => ({
+          toUserId: item.toUserId,
+          text: item.text,
+          mediaUrl: item.mediaUrl,
+          fileName: item.fileName,
+          fileSize: item.fileSize,
+          type: item.type,
+          buttons: savedTemplate?.buttons || [],
+        })),
+        ...skippedRecipients.map(() => ({
+          toUserId: "",
+          text: "",
+          mediaUrl: "",
+          fileName: "",
+          fileSize: "",
+          type: "text" as const,
+          buttons: [],
+        })),
+      ],
     );
     const job = await BulkMessageJob.create({
       _id: jobId,
@@ -498,18 +550,14 @@ export async function POST(req: NextRequest) {
       templateName: savedTemplateName,
       status: "queued",
       payload: encryptBulkMessageJobPayload(String(jobId), jobPayload),
-      recipients: preparedMessages.map((item) => ({
-        recipient: item.recipient,
-        toUserId: item.toUserId,
-        status: "pending",
-        attempts: 0,
-      })),
+      recipients: jobRecipients,
     });
 
     const response = NextResponse.json(
       {
         success: true,
         queued: preparedMessages.length,
+        skipped: skippedRecipients.length,
         jobId: String(job._id),
         status: "queued",
         statusUrl: new URL(

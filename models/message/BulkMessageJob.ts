@@ -4,7 +4,8 @@ export type BulkMessageRecipientStatus =
   | "pending"
   | "processing"
   | "sent"
-  | "failed";
+  | "failed"
+  | "skipped";
 
 export interface IBulkMessageJob extends Document {
   apiKeyId: string;
@@ -33,7 +34,7 @@ const RecipientSchema = new Schema(
     toUserId: { type: String, required: true },
     status: {
       type: String,
-      enum: ["pending", "processing", "sent", "failed"],
+      enum: ["pending", "processing", "sent", "failed", "skipped"],
       default: "pending",
     },
     attempts: { type: Number, default: 0 },

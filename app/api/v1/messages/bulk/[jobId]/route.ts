@@ -14,7 +14,7 @@ type BulkJobStatusSnapshot = {
   status: "queued" | "processing" | "completed" | "partial" | "failed";
   recipients: Array<{
     recipient: string;
-    status: "pending" | "processing" | "sent" | "failed";
+    status: "pending" | "processing" | "sent" | "failed" | "skipped";
     error?: string;
     messageId?: string;
   }>;
@@ -82,6 +82,9 @@ export async function GET(
   const failed = job.recipients.filter(
     (recipient) => recipient.status === "failed",
   ).length;
+  const skipped = job.recipients.filter(
+    (recipient) => recipient.status === "skipped",
+  ).length;
 
   const response = NextResponse.json({
     success: true,
@@ -90,6 +93,7 @@ export async function GET(
     total: job.recipients.length,
     sent,
     failed,
+    skipped,
     createdAt: job.createdAt,
     completedAt: job.completedAt,
     recipients: job.recipients.map((recipient) => ({

@@ -44,6 +44,7 @@ type BulkJobRow = {
   total: number;
   sent: number;
   failed: number;
+  skipped: number;
   pending: number;
 };
 
@@ -409,8 +410,8 @@ export default function AdminMessageHistoryPanel({
                       {job.apiKeyName}
                     </span>
                     <span className="text-sm text-slate-700 dark:text-slate-200">
-                      {job.sent} saved · {job.failed} failed · {job.pending}{" "}
-                      pending
+                      {job.sent} saved · {job.skipped} skipped · {job.failed}{" "}
+                      failed · {job.pending} pending
                     </span>
                     <span className="self-center rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold capitalize text-slate-700 dark:bg-slate-800 dark:text-slate-200">
                       {job.status}
@@ -444,6 +445,8 @@ export default function AdminMessageHistoryPanel({
                                   <span className="font-semibold text-slate-600 dark:text-slate-400">
                                     {recipient.status === "sent"
                                       ? "saved to chat"
+                                      : recipient.status === "skipped"
+                                        ? "skipped (not registered)"
                                       : recipient.status}
                                   </span>
                                   {recipient.error && (

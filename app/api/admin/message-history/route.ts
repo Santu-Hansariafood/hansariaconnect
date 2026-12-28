@@ -22,7 +22,7 @@ type BulkMessageHistoryJob = {
   templateName?: string;
   status: "queued" | "processing" | "completed" | "partial" | "failed";
   recipients: Array<{
-    status: "pending" | "processing" | "sent" | "failed";
+    status: "pending" | "processing" | "sent" | "failed" | "skipped";
   }>;
   createdAt: Date;
 };
@@ -258,6 +258,9 @@ export async function GET(req: NextRequest) {
           .length,
         failed: job.recipients.filter(
           (recipient) => recipient.status === "failed",
+        ).length,
+        skipped: job.recipients.filter(
+          (recipient) => recipient.status === "skipped",
         ).length,
         pending: job.recipients.filter(
           (recipient) =>
