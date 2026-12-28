@@ -812,7 +812,8 @@ export function AdminProfilePanel({
             template. Paste a send-enabled API key, choose a sender account
             unless the key is already bound to one, and enter registered
             recipient accounts. Send one message or queue a bulk chat batch.
-            This uses HFConnect chat, not carrier SMS.
+            HFConnect stores the resulting chat message/job and returns JSON
+            to the calling app. The delivery is in-app chat, not carrier SMS.
           </p>
         </div>
       <WhatsAppTemplateBuilder

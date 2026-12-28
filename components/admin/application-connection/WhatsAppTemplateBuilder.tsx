@@ -43,9 +43,6 @@ export default function WhatsAppTemplateBuilder({
   const [language, setLanguage] = useState("");
   const [sampleValues, setSampleValues] = useState<Record<string, string>>({});
   const [recipient, setRecipient] = useState("");
-  const [recipientMode, setRecipientMode] = useState<"single" | "multiple">(
-    "single",
-  );
   const [connectionMethod, setConnectionMethod] =
     useState<ConnectionMethod>("JavaScript");
   const [apiKey, setApiKey] = useState("");
@@ -133,6 +130,7 @@ export default function WhatsAppTemplateBuilder({
     .split(/[,\n]+/)
     .map((item) => item.trim())
     .filter(Boolean);
+  const isBulkSend = recipients.length > 1;
   const payload = template
     ? {
         adminId: template.adminId,
@@ -146,29 +144,28 @@ export default function WhatsAppTemplateBuilder({
   const connectionDetails = `HFCONNECT_PROFILE_ID=${JSON.stringify(template?.adminId || adminId)}
 HFCONNECT_API_KEY=YOUR_API_KEY
 HFCONNECT_TEMPLATE_ID=${JSON.stringify(template?._id || "YOUR_TEMPLATE_ID")}
-HFCONNECT_SINGLE_SEND_URL=${API_BASE_URL}/api/v1/messages/send
-HFCONNECT_BULK_SEND_URL=${API_BASE_URL}/api/v1/messages/bulk`;
+HFCONNECT_MESSAGE_URL=${API_BASE_URL}/api/v1/messages`;
   const requestPayload =
     !template || !payload
       ? null
-      : recipientMode === "single"
-        ? payload
-        : {
+      : isBulkSend
+        ? {
             adminId: template.adminId,
             templateId: template._id,
             ...(senderUserId.trim()
               ? { fromUserId: senderUserId.trim() }
               : {}),
-            recipients: (recipients.length
-              ? recipients
-              : ["RECIPIENT_MOBILE"]
-            ).map((toUserId) => ({
+            recipients: recipients.map((toUserId) => ({
               toUserId,
               language: activeLanguage,
               variables: values,
             })),
+          }
+        : {
+            ...payload,
+            toUserId: recipients[0] || "RECIPIENT_MOBILE",
           };
-  const requestUrl = `${API_BASE_URL}/api/v1/messages/${recipientMode === "single" ? "send" : "bulk"}`;
+  const requestUrl = `${API_BASE_URL}/api/v1/messages`;
   const requestJson = JSON.stringify(requestPayload || {}, null, 2);
   const shellQuote = (value: string) =>
     `'${value.replace(/'/g, "'\\''")}'`;
@@ -285,7 +282,6 @@ echo $body;`,
       }
 
       setRecipient(mobileNumbers.join(", "));
-      setRecipientMode("multiple");
       setSendResult({
         ok: true,
         kind: "info",
@@ -312,14 +308,11 @@ echo $body;`,
       setSendResult({
         ok: false,
         kind: "error",
-        text:
-          recipientMode === "single"
-            ? "Enter the recipient's registered mobile number."
-            : "Enter at least one recipient's registered mobile number.",
+        text: "Enter at least one registered recipient mobile number.",
       });
       return;
     }
-    if (recipientMode === "multiple" && recipients.length > 1000) {
+    if (recipients.length > 1000) {
       setSendResult({
         ok: false,
         kind: "error",
@@ -338,32 +331,14 @@ echo $body;`,
     setIsSending(true);
     setSendResult(null);
     try {
-      const requestPayload =
-        recipientMode === "single"
-          ? payload
-          : {
-              adminId: template.adminId,
-              templateId: template._id,
-              ...(senderUserId.trim()
-                ? { fromUserId: senderUserId.trim() }
-                : {}),
-              recipients: recipients.map((toUserId) => ({
-                toUserId,
-                language: activeLanguage,
-                variables: values,
-              })),
-            };
-      const response = await fetch(
-        `/api/v1/messages/${recipientMode === "single" ? "send" : "bulk"}`,
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${apiKey.trim()}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(requestPayload),
+      const response = await fetch("/api/v1/messages", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey.trim()}`,
+          "Content-Type": "application/json",
         },
-      );
+        body: JSON.stringify(requestPayload),
+      });
       const result = (await response.json().catch(() => null)) as {
         error?: string;
         message?: unknown;
@@ -379,11 +354,11 @@ echo $body;`,
       }
       setSendResult({
         ok: true,
-        kind: recipientMode === "single" ? "sent" : "queued",
+        kind: isBulkSend ? "queued" : "sent",
         text:
-          recipientMode === "single"
-            ? "Message created. App notification follows the recipient's notification settings."
-            : `Queued ${recipients.length} recipient(s). Job ID: ${result?.jobId || "unknown"}. Check ${result?.statusUrl || "the bulk job status endpoint"} for progress.`,
+          isBulkSend
+            ? `Queued ${recipients.length} recipient(s). Job ID: ${result?.jobId || "unknown"}. Check ${result?.statusUrl || "the bulk job status endpoint"} for progress.`
+            : "Message created. App notification follows the recipient's notification settings.",
       });
     } catch (error: unknown) {
       console.error("[admin] Template test send failed:", error);
@@ -447,15 +422,15 @@ echo $body;`,
             <p className="mt-1 text-sm leading-6 text-slate-600">
               When an event occurs, have your app&apos;s server send an HTTP
               POST with the template and recipient data. Keep the API key on
-              your server and pass it as a Bearer token.
+              your server and pass it as a Bearer token. Use this same endpoint
+              for one or many recipients.
             </p>
             <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
               <span className="rounded-md bg-emerald-100 px-2 py-1 font-bold text-emerald-800">
                 POST
               </span>
               <code className="break-all rounded-md bg-slate-100 px-2 py-1 text-slate-800">
-                {API_BASE_URL}/api/v1/messages/
-                {recipientMode === "single" ? "send" : "bulk"}
+                {API_BASE_URL}/api/v1/messages
               </code>
             </div>
           </div>
@@ -468,8 +443,10 @@ echo $body;`,
                 </h4>
                 <p className="mt-1 text-xs leading-5 text-slate-600">
                   Profile ID maps to <code>adminId</code>; Template ID selects
-                  the saved template. Keep the API key in your other app&apos;s
-                  server environment.
+                  the saved template. Send <code>toUserId</code> for one
+                  recipient or <code>recipients</code> for a batch. HFConnect
+                  stores the chat message/job and returns its JSON response;
+                  keep the API key in your other app&apos;s server environment.
                 </p>
               </div>
               <button
@@ -642,7 +619,9 @@ echo $body;`,
         <p className="mt-1 text-slate-300">
           Send a server-to-server HTTPS POST from your app. Choose the code
           style your app uses; the request includes this profile, template,
-          language, and current recipient selection.
+          language, and current recipient selection. The JSON body decides
+          single versus bulk automatically: <code>toUserId</code> sends one;
+          <code>recipients</code> queues a batch.
         </p>
         <div
           className="mt-3 flex flex-wrap gap-2"
@@ -674,60 +653,18 @@ echo $body;`,
       </div>
 
       <div className="mt-4 grid gap-3 rounded-2xl border border-white/70 bg-white/90 p-4 shadow-sm sm:grid-cols-2">
-        <div className="grid content-start gap-2 text-sm font-medium text-slate-700 dark:text-slate-200">
-          <span>Send to</span>
-          <div
-            className="flex rounded-xl bg-slate-100 p-1 dark:bg-slate-800"
-            role="group"
-            aria-label="Choose message recipients"
-          >
-            {(["single", "multiple"] as const).map((mode) => (
-              <button
-                key={mode}
-                type="button"
-                onClick={() => {
-                  setRecipientMode(mode);
-                  setSendResult(null);
-                }}
-                aria-pressed={recipientMode === mode}
-                className={`flex-1 rounded-lg px-3 py-2 text-sm font-semibold transition ${
-                  recipientMode === mode
-                    ? "bg-white text-[#075e54] shadow-sm dark:bg-slate-700 dark:text-emerald-300"
-                    : "text-slate-600 hover:text-slate-900 dark:text-slate-300"
-                }`}
-              >
-                {mode === "single" ? "One account" : "Multiple accounts"}
-              </button>
-            ))}
-          </div>
-          {recipientMode === "multiple" && (
-            <span className="text-xs font-normal text-slate-500">
-              Up to 1,000 registered accounts per batch.
-            </span>
-          )}
-        </div>
         <div className="grid content-start gap-1 text-sm font-medium text-slate-700 dark:text-slate-200">
-          <span>
-            {recipientMode === "single"
-              ? "Recipient mobile number"
-              : `Recipient mobile numbers (${recipients.length})`}
-          </span>
-          {recipientMode === "single" ? (
-            <input
-              value={recipient}
-              onChange={(event) => setRecipient(event.target.value)}
-              className="rounded-lg border border-slate-300 px-3 py-2 font-normal dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-              placeholder="e.g. 9876543210"
-            />
-          ) : (
-            <textarea
-              value={recipient}
-              onChange={(event) => setRecipient(event.target.value)}
-              rows={3}
-              className="rounded-lg border border-slate-300 px-3 py-2 font-normal dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-              placeholder={"9876543210, 9876543211\n9876543212"}
-            />
-          )}
+          <span>Recipients ({recipients.length})</span>
+          <textarea
+            value={recipient}
+            onChange={(event) => {
+              setRecipient(event.target.value);
+              setSendResult(null);
+            }}
+            rows={3}
+            className="rounded-lg border border-slate-300 px-3 py-2 font-normal dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+            placeholder={"One mobile number, or multiple separated by commas/new lines"}
+          />
           <button
             type="button"
             onClick={selectAllAccounts}
@@ -736,13 +673,11 @@ echo $body;`,
           >
             {isLoadingRecipients ? "Loading accounts..." : "Select all workspace mobile numbers"}
           </button>
-          {recipientMode === "multiple" && (
-            <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
-              Separate registered mobile numbers with commas or new lines (up
-              to 1,000). Each number must belong to an existing HansariaConnect account.
-              Unregistered numbers cannot receive messages from this tool.
-            </span>
-          )}
+          <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
+            One registered number sends one chat message. Two or more
+            automatically queue a bulk job (up to 1,000 accounts). The API
+            chooses the payload shape; no mode selection is needed.
+          </span>
         </div>
         <label className="grid gap-1 text-sm font-medium text-slate-700 dark:text-slate-200">
           Sender chat account ID (required unless already bound to the API key)
@@ -799,11 +734,7 @@ echo $body;`,
           onClick={sendTestMessage}
           disabled={isSending || isLoadingRecipients}
           aria-busy={isSending}
-          aria-label={
-            recipientMode === "single"
-              ? "Send test message"
-              : `Queue bulk test for ${recipients.length} recipients`
-          }
+          aria-label={`Send to ${recipients.length} recipient(s)`}
           className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-full bg-[#00a884] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#008f72] disabled:cursor-not-allowed disabled:bg-slate-400"
         >
           {isSending ? (
@@ -814,13 +745,7 @@ echo $body;`,
           ) : (
             <Send className="h-5 w-5" aria-hidden="true" />
           )}
-          {isSending
-            ? recipientMode === "single"
-              ? "Sending..."
-              : "Queueing..."
-            : recipientMode === "single"
-              ? "Send message"
-              : `Send to ${recipients.length} accounts`}
+          {isSending ? "Sending..." : `Send to ${recipients.length}`}
         </button>
         <span
           aria-live="polite"
@@ -833,13 +758,13 @@ echo $body;`,
           }`}
         >
           {isSending
-            ? recipientMode === "single"
-              ? "Creating the chat message and notifying the recipient..."
-              : `Queueing ${recipients.length} chat messages for delivery...`
+            ? isBulkSend
+              ? `Queueing ${recipients.length} chat messages for delivery...`
+              : "Creating the chat message and notifying the recipient..."
             : sendResult?.text ||
-              (recipientMode === "single"
-                ? "Send a test to one registered account"
-                : `Queue a test for ${recipients.length} registered account(s)`)}
+              (isBulkSend
+                ? `Send to ${recipients.length} registered accounts`
+                : "Send a test to one registered account")}
         </span>
       </div>
       <p className="mt-2 px-1 text-xs leading-5 text-slate-600">
