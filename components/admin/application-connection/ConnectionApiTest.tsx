@@ -153,9 +153,6 @@ export default function ConnectionApiTest({
   const usesPrimarySession = Boolean(selectedApiKey?.isPrimary);
   const activeSenderUserId =
     selectedApiKey?.senderUserId || senderUserId;
-  const activeSenderAccount = availableSenderAccounts.find(
-    (account) => account.id === activeSenderUserId,
-  );
   const activeAdminPhoneNumber =
     senderAccountsAdminId === selectedOwnerAdminId ? adminPhoneNumber : "";
   const [connectionChecks, setConnectionChecks] =
@@ -557,7 +554,7 @@ export default function ConnectionApiTest({
           </span>
         </label>
         <label className="grid gap-1 text-sm font-medium text-slate-700 dark:text-slate-200">
-          Chat sender account
+          Chat sender account (internal)
           <select
             value={activeSenderUserId}
             onChange={(event) => setSenderUserId(event.target.value)}
@@ -587,20 +584,6 @@ export default function ConnectionApiTest({
               </option>
             ))}
           </select>
-          <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
-            Workspace Admin ID: <code>{selectedOwnerAdminId || "Unavailable"}</code>
-            <br />
-            Sender phone number (Admin Profile):{" "}
-            <code>
-              {activeAdminPhoneNumber || "Not set in Admin Profile"}
-            </code>
-            <br />
-            Selected chat account phone:{" "}
-            <code>
-              {activeSenderAccount?.mobile ||
-                (activeSenderUserId ? "Not available" : "Select a sender")}
-            </code>
-          </span>
           {currentSenderAccountsError ? (
             <span className="text-xs font-normal text-red-600 dark:text-red-300">
               {currentSenderAccountsError}
@@ -621,6 +604,31 @@ export default function ConnectionApiTest({
             </span>
           )}
         </label>
+        <div className="grid gap-3 rounded-lg bg-slate-50 p-3 sm:col-span-2 sm:grid-cols-2 dark:bg-slate-800">
+          <label className="grid gap-1 text-sm font-medium text-slate-700 dark:text-slate-200">
+            Workspace Admin ID
+            <input
+              readOnly
+              value={selectedOwnerAdminId}
+              placeholder="Unavailable"
+              className="rounded-lg border border-slate-300 bg-slate-100 px-3 py-2 font-mono text-xs font-normal dark:border-slate-700 dark:bg-slate-900"
+            />
+          </label>
+          <label className="grid gap-1 text-sm font-medium text-slate-700 dark:text-slate-200">
+            Sender phone number (fixed from Admin Profile)
+            <input
+              readOnly
+              value={activeAdminPhoneNumber}
+              placeholder="Not set in Admin Profile"
+              className="rounded-lg border border-slate-300 bg-slate-100 px-3 py-2 font-normal dark:border-slate-700 dark:bg-slate-900"
+            />
+          </label>
+          <p className="text-xs leading-5 text-slate-500 dark:text-slate-400 sm:col-span-2">
+            This phone number is read from the selected workspace&apos;s Admin
+            Profile and does not change when the internal chat sender account
+            is selected.
+          </p>
+        </div>
         <label className="grid gap-1 text-sm font-medium text-slate-700 dark:text-slate-200">
           Add a registered recipient
           <select
