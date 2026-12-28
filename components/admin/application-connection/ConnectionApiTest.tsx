@@ -1,6 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import {
+  getTemplateVariableNames,
+  renderMessageTemplate,
+} from "@/lib/messageTemplates";
+import { getLocalizedTemplateText } from "@/lib/templateTranslations";
 
 type WorkspaceApiKey = {
   _id: string;
@@ -27,12 +32,25 @@ type SenderAccountOption = {
   adminId: string;
 };
 
+type WorkspaceTemplate = {
+  _id: string;
+  adminId: string;
+  name: string;
+  body: string;
+  subject?: string;
+  header?: string;
+  footer?: string;
+  defaultLanguage?: string;
+  translations?: Record<string, string>;
+};
+
 type ConnectionApiTestProps = {
   adminId: string;
   adminUserId: string;
   isSuperAdmin: boolean;
   admins: AdminOption[];
   apiKeys: WorkspaceApiKey[];
+  templates: WorkspaceTemplate[];
   onKeyCreated: () => void;
 };
 
@@ -61,9 +79,15 @@ export default function ConnectionApiTest({
   isSuperAdmin,
   admins,
   apiKeys,
+  templates,
   onKeyCreated,
 }: ConnectionApiTestProps) {
   const [selectedAdminId, setSelectedAdminId] = useState(adminId);
+  const [selectedTemplateId, setSelectedTemplateId] = useState("");
+  const [templateLanguage, setTemplateLanguage] = useState("");
+  const [templateValues, setTemplateValues] = useState<Record<string, string>>(
+    {},
+  );
   const [apiKey, setApiKey] = useState("");
   const [senderUserId, setSenderUserId] = useState("");
   const [senderAccounts, setSenderAccounts] = useState<SenderAccountOption[]>([]);
@@ -155,6 +179,60 @@ export default function ConnectionApiTest({
     selectedApiKey?.senderUserId || senderUserId;
   const activeAdminPhoneNumber =
     senderAccountsAdminId === selectedOwnerAdminId ? adminPhoneNumber : "";
+  const availableTemplates = templates.filter(
+    (template) => template.adminId === selectedOwnerAdminId,
+  );
+  const selectedTemplate =
+    selectedTemplateId === "plain-text"
+      ? null
+      : availableTemplates.find(
+          (template) => template._id === selectedTemplateId,
+        ) ||
+        availableTemplates[0] ||
+        null;
+  const templateLanguages = selectedTemplate
+    ? Array.from(
+        new Set([
+          selectedTemplate.defaultLanguage || "en",
+          ...Object.keys(selectedTemplate.translations || {}),
+        ]),
+      )
+    : [];
+  const activeTemplateLanguage = templateLanguages.includes(templateLanguage)
+    ? templateLanguage
+    : templateLanguages[0] || "en";
+  const localizedTemplateBody = selectedTemplate
+    ? getLocalizedTemplateText(
+        selectedTemplate.body,
+        selectedTemplate.translations,
+        activeTemplateLanguage,
+      )
+    : "";
+  const templateHeader =
+    selectedTemplate?.subject || selectedTemplate?.header || "";
+  const templateVariableNames = selectedTemplate
+    ? getTemplateVariableNames(
+        [templateHeader, localizedTemplateBody, selectedTemplate.footer]
+          .filter(Boolean)
+          .join("\n"),
+      )
+    : [];
+  const testTemplateVariables = Object.fromEntries(
+    templateVariableNames.map((name) => [
+      name,
+      templateValues[
+        `${selectedTemplate?._id}:${activeTemplateLanguage}:${name}`
+      ] ?? `Example ${name}`,
+    ]),
+  );
+  const renderedTemplatePreview = selectedTemplate
+    ? renderMessageTemplate(
+        [templateHeader, localizedTemplateBody, selectedTemplate.footer]
+          .filter(Boolean)
+          .join("\n"),
+        testTemplateVariables,
+      ).text
+    : "";
   const [connectionChecks, setConnectionChecks] =
     useState<ConnectionChecks | null>(null);
 
@@ -188,6 +266,9 @@ export default function ConnectionApiTest({
       senderUserId: activeSenderUserId.trim(),
       expectedApiKeyId: effectiveSelectedApiKeyId,
     });
+    if (selectedTemplate) {
+      query.set("templateId", selectedTemplate._id);
+    }
     try {
       const response = await fetch(
         `/api/v1/connection/test?${query.toString()}`,
@@ -272,7 +353,7 @@ export default function ConnectionApiTest({
       );
       return;
     }
-    if (!messageText.trim()) {
+    if (!selectedTemplate && !messageText.trim()) {
       setError("Enter a message before sending.");
       return;
     }
@@ -312,7 +393,13 @@ export default function ConnectionApiTest({
             body: JSON.stringify({
               fromUserId: activeSenderUserId.trim(),
               toUserId: recipient,
-              text: messageText.trim(),
+              ...(selectedTemplate
+                ? {
+                    templateId: selectedTemplate._id,
+                    language: activeTemplateLanguage,
+                    variables: testTemplateVariables,
+                  }
+                : { text: messageText.trim() }),
               expectedApiKeyId: effectiveSelectedApiKeyId,
             }),
           });
@@ -365,7 +452,7 @@ export default function ConnectionApiTest({
       );
       return;
     }
-    if (!messageText.trim()) {
+    if (!selectedTemplate && !messageText.trim()) {
       setError("Enter a message before sending.");
       return;
     }
@@ -407,8 +494,19 @@ export default function ConnectionApiTest({
         body: JSON.stringify({
           expectedApiKeyId: effectiveSelectedApiKeyId,
           fromUserId: activeSenderUserId.trim(),
-          text: messageText.trim(),
-          recipients: recipients.map((toUserId) => ({ toUserId })),
+          ...(selectedTemplate
+            ? {
+                templateId: selectedTemplate._id,
+                recipients: recipients.map((toUserId) => ({
+                  toUserId,
+                  language: activeTemplateLanguage,
+                  variables: testTemplateVariables,
+                })),
+              }
+            : {
+                text: messageText.trim(),
+                recipients: recipients.map((toUserId) => ({ toUserId })),
+              }),
         }),
       });
       const result = (await response.json().catch(() => null)) as {
@@ -630,6 +728,88 @@ export default function ConnectionApiTest({
           </p>
         </div>
         <label className="grid gap-1 text-sm font-medium text-slate-700 dark:text-slate-200">
+          Template to test
+          <select
+            value={
+              selectedTemplateId === "plain-text"
+                ? "plain-text"
+                : selectedTemplate?._id || "plain-text"
+            }
+            onChange={(event) => {
+              setSelectedTemplateId(event.target.value);
+              setTemplateLanguage("");
+              setConnectionChecks(null);
+              setError("");
+              setStatus("");
+            }}
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+          >
+            <option value="plain-text">Plain text (no template)</option>
+            {availableTemplates.map((template) => (
+              <option key={template._id} value={template._id}>
+                {template.name}
+              </option>
+            ))}
+          </select>
+          <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
+            Choose a saved template to validate it and send it with test values.
+          </span>
+        </label>
+        {selectedTemplate && (
+          <>
+            <label className="grid gap-1 text-sm font-medium text-slate-700 dark:text-slate-200">
+              Template language
+              <select
+                value={activeTemplateLanguage}
+                onChange={(event) => setTemplateLanguage(event.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              >
+                {templateLanguages.map((language) => (
+                  <option key={language} value={language}>
+                    {language}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {templateVariableNames.length > 0 && (
+              <div className="grid gap-2 rounded-lg bg-slate-50 p-3 sm:col-span-2 dark:bg-slate-800">
+                <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                  Test template variables
+                </p>
+                {templateVariableNames.map((name) => {
+                  const key = `${selectedTemplate._id}:${activeTemplateLanguage}:${name}`;
+                  return (
+                    <label
+                      key={key}
+                      className="grid gap-1 text-xs font-medium text-slate-600 dark:text-slate-300 sm:grid-cols-[auto_1fr] sm:items-center"
+                    >
+                      <code>{`{{${name}}}`}</code>
+                      <input
+                        value={templateValues[key] ?? `Example ${name}`}
+                        onChange={(event) =>
+                          setTemplateValues((previous) => ({
+                            ...previous,
+                            [key]: event.target.value,
+                          }))
+                        }
+                        className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal dark:border-slate-700 dark:bg-slate-900"
+                      />
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+            <div className="rounded-lg border border-slate-200 bg-white p-3 sm:col-span-2 dark:border-slate-700 dark:bg-slate-900">
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Rendered template preview
+              </p>
+              <p className="mt-2 whitespace-pre-wrap text-sm text-slate-800 dark:text-slate-100">
+                {renderedTemplatePreview}
+              </p>
+            </div>
+          </>
+        )}
+        <label className="grid gap-1 text-sm font-medium text-slate-700 dark:text-slate-200">
           Add a registered recipient
           <select
             value=""
@@ -673,20 +853,22 @@ export default function ConnectionApiTest({
             first.
           </span>
         </label>
-        <label className="grid gap-1 text-sm font-medium text-slate-700 dark:text-slate-200 sm:col-span-2">
-          Message
-          <textarea
-            value={messageText}
-            onChange={(event) => setMessageText(event.target.value)}
-            rows={4}
-            maxLength={10000}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-            placeholder="Type the message to send"
-          />
-          <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
-            Each recipient with a registered HansariaConnect account receives this as an in-app chat message.
-          </span>
-        </label>
+        {!selectedTemplate && (
+          <label className="grid gap-1 text-sm font-medium text-slate-700 dark:text-slate-200 sm:col-span-2">
+            Message
+            <textarea
+              value={messageText}
+              onChange={(event) => setMessageText(event.target.value)}
+              rows={4}
+              maxLength={10000}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              placeholder="Type the message to send"
+            />
+            <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
+              Each recipient with a registered HansariaConnect account receives this as an in-app chat message.
+            </span>
+          </label>
+        )}
         {usesPrimarySession ? (
           <p className="rounded-lg bg-emerald-50 p-3 text-xs leading-5 text-emerald-900 sm:col-span-2">
             The active primary key is used server-side for the connection

@@ -2135,6 +2135,7 @@ export default function AdminDashboard() {
                 isSuperAdmin={isSuperAdmin}
                 admins={admins}
                 apiKeys={apiKeys}
+                templates={templates}
                 onKeyCreated={() => void refreshData()}
               />
             )}
