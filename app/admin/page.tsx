@@ -1493,6 +1493,9 @@ export default function AdminDashboard() {
                   adminProfile.companyVerificationRequested
                 }
                 isCompanyVerified={adminProfile.isCompanyVerified}
+                templates={templates}
+                isPlatformAdmin={isPlatformAdmin}
+                onCreateTemplate={() => setActiveTab("templates")}
                 password={profilePassword}
                 setPassword={setProfilePassword}
                 isSaving={saving === "profile"}

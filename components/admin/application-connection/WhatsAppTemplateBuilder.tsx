@@ -22,6 +22,7 @@ type SendResult = {
   text: string;
   kind: "info" | "sent" | "queued" | "error";
 };
+type ConnectionMethod = "cURL" | "JavaScript" | "Python" | "PHP";
 
 const API_BASE_URL = "https://hfconnect.in";
 
@@ -45,6 +46,8 @@ export default function WhatsAppTemplateBuilder({
   const [recipientMode, setRecipientMode] = useState<"single" | "multiple">(
     "single",
   );
+  const [connectionMethod, setConnectionMethod] =
+    useState<ConnectionMethod>("JavaScript");
   const [apiKey, setApiKey] = useState("");
   const [senderUserId, setSenderUserId] = useState("");
   const [isSending, setIsSending] = useState(false);
@@ -145,41 +148,88 @@ HFCONNECT_API_KEY=YOUR_API_KEY
 HFCONNECT_TEMPLATE_ID=${JSON.stringify(template?._id || "YOUR_TEMPLATE_ID")}
 HFCONNECT_SINGLE_SEND_URL=${API_BASE_URL}/api/v1/messages/send
 HFCONNECT_BULK_SEND_URL=${API_BASE_URL}/api/v1/messages/bulk`;
-  const requestExample =
-    payload === null
-      ? ""
-      : `curl -X POST "${API_BASE_URL}/api/v1/messages/send" \\
+  const requestPayload =
+    !template || !payload
+      ? null
+      : recipientMode === "single"
+        ? payload
+        : {
+            adminId: template.adminId,
+            templateId: template._id,
+            ...(senderUserId.trim()
+              ? { fromUserId: senderUserId.trim() }
+              : {}),
+            recipients: (recipients.length
+              ? recipients
+              : ["RECIPIENT_MOBILE"]
+            ).map((toUserId) => ({
+              toUserId,
+              language: activeLanguage,
+              variables: values,
+            })),
+          };
+  const requestUrl = `${API_BASE_URL}/api/v1/messages/${recipientMode === "single" ? "send" : "bulk"}`;
+  const requestJson = JSON.stringify(requestPayload || {}, null, 2);
+  const shellQuote = (value: string) =>
+    `'${value.replace(/'/g, "'\\''")}'`;
+  const phpQuote = (value: string) =>
+    `'${value.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
+  const connectionSnippets: Record<ConnectionMethod, string> = {
+    cURL: `curl -X POST "${requestUrl}" \\
   -H "Authorization: Bearer $HFCONNECT_API_KEY" \\
   -H "Content-Type: application/json" \\
-  -d '${JSON.stringify(payload, null, 2)}'`;
+  --data ${shellQuote(requestJson)}`,
+    JavaScript: `const response = await fetch("${requestUrl}", {
+  method: "POST",
+  headers: {
+    Authorization: "Bearer " + process.env.HFCONNECT_API_KEY,
+    "Content-Type": "application/json"
+  },
+  body: JSON.stringify(${requestJson})
+});
 
-  const activeRequestExample =
-    recipientMode === "single" || payload === null
-      ? requestExample
-      : requestExample
-          .replace("/api/v1/messages/send", "/api/v1/messages/bulk")
-          .replace(
-            JSON.stringify(payload, null, 2),
-            JSON.stringify(
-              {
-                adminId: template.adminId,
-                templateId: template._id,
-                ...(senderUserId.trim()
-                  ? { fromUserId: senderUserId.trim() }
-                  : {}),
-                recipients: (recipients.length
-                  ? recipients
-                  : ["RECIPIENT_MOBILE"]
-                ).map((toUserId) => ({
-                  toUserId,
-                  language: activeLanguage,
-                  variables: values,
-                })),
-              },
-              null,
-              2,
-            ),
-          );
+const result = await response.json();
+if (!response.ok) {
+  throw new Error(result.error || \`Request failed: \${response.status}\`);
+}
+console.log(result);`,
+    Python: `import json
+import os
+import requests
+
+payload = json.loads(${JSON.stringify(requestJson)})
+response = requests.post(
+    "${requestUrl}",
+    headers={"Authorization": "Bearer " + os.environ["HFCONNECT_API_KEY"]},
+    json=payload,
+    timeout=30,
+)
+response.raise_for_status()
+print(response.json())`,
+    PHP: `<?php
+$payload = json_decode(${phpQuote(requestJson)}, true);
+$ch = curl_init("${requestUrl}");
+curl_setopt_array($ch, [
+  CURLOPT_POST => true,
+  CURLOPT_HTTPHEADER => [
+    "Authorization: Bearer " . getenv("HFCONNECT_API_KEY"),
+    "Content-Type: application/json"
+  ],
+  CURLOPT_POSTFIELDS => json_encode($payload),
+  CURLOPT_RETURNTRANSFER => true
+]);
+$body = curl_exec($ch);
+if ($body === false) {
+  throw new RuntimeException(curl_error($ch));
+}
+$status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+curl_close($ch);
+if ($status < 200 || $status >= 300) {
+  throw new RuntimeException("Request failed: " . $body);
+}
+echo $body;`,
+  };
+  const activeConnectionSnippet = connectionSnippets[connectionMethod];
 
   const copyText = async (value: string, label: string) => {
     try {
@@ -192,7 +242,8 @@ HFCONNECT_BULK_SEND_URL=${API_BASE_URL}/api/v1/messages/bulk`;
     }
   };
 
-  const copyRequest = () => copyText(activeRequestExample, "Webhook request");
+  const copyRequest = () =>
+    copyText(`${activeConnectionSnippet}`, `${connectionMethod} method`);
   const copyConnectionDetails = () =>
     copyText(connectionDetails, "Connection details");
 
@@ -578,18 +629,44 @@ HFCONNECT_BULK_SEND_URL=${API_BASE_URL}/api/v1/messages/bulk`;
       <div className="mt-4 rounded-2xl bg-slate-950 p-4 text-xs text-slate-100 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h4 className="font-semibold text-white">
-            Webhook request · your app to HansariaConnect
+            Connection methods · your app to HansariaConnect
           </h4>
           <button
             type="button"
             onClick={copyRequest}
             className="rounded-md bg-white px-3 py-1.5 font-semibold text-slate-900 hover:bg-slate-200"
           >
-            Copy webhook request
+            Copy {connectionMethod} method
           </button>
         </div>
+        <p className="mt-1 text-slate-300">
+          Send a server-to-server HTTPS POST from your app. Choose the code
+          style your app uses; the request includes this profile, template,
+          language, and current recipient selection.
+        </p>
+        <div
+          className="mt-3 flex flex-wrap gap-2"
+          role="group"
+          aria-label="Choose connection code method"
+        >
+          {(["JavaScript", "Python", "PHP", "cURL"] as const).map((method) => (
+            <button
+              key={method}
+              type="button"
+              onClick={() => setConnectionMethod(method)}
+              aria-pressed={connectionMethod === method}
+              className={`rounded-full px-3 py-1.5 font-semibold transition ${
+                connectionMethod === method
+                  ? "bg-emerald-300 text-slate-950"
+                  : "border border-white/20 text-slate-200 hover:bg-white/10"
+              }`}
+            >
+              {method}
+            </button>
+          ))}
+        </div>
         <pre className="mt-3 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-black/30 p-3">
-          <code>{activeRequestExample}</code>
+          <code>{activeConnectionSnippet}</code>
         </pre>
         <p className="mt-2 min-h-5 text-slate-300" aria-live="polite">
           {copyStatus}

@@ -648,16 +648,6 @@ export function AdminTemplatesPanel({
           </div>
         )}
       </div>
-      <div className="lg:col-span-2">
-        <WhatsAppTemplateBuilder
-          adminId={templates[0]?.adminId || ownerAdminId}
-          templates={templates}
-          isPlatformAdmin={isPlatformAdmin}
-          onCreateTemplate={() =>
-            document.getElementById("template-name")?.focus()
-          }
-        />
-      </div>
     </div>
   );
 }
@@ -675,6 +665,9 @@ export function AdminProfilePanel({
   setSmsContactNumber,
   companyVerificationRequested,
   isCompanyVerified,
+  templates,
+  isPlatformAdmin,
+  onCreateTemplate,
   password,
   setPassword,
   isSaving,
@@ -692,21 +685,25 @@ export function AdminProfilePanel({
   setSmsContactNumber: (value: SetStateAction<string>) => void;
   companyVerificationRequested: boolean;
   isCompanyVerified: boolean;
+  templates: AdminMessageTemplate[];
+  isPlatformAdmin: boolean;
+  onCreateTemplate: () => void;
   password: string;
   setPassword: (value: SetStateAction<string>) => void;
   isSaving: boolean;
   onSave: (event: FormEvent<HTMLFormElement>) => void;
 }) {
   return (
-    <form
-      onSubmit={onSave}
-      className="max-w-xl rounded-2xl border border-gray-200 bg-white p-6 shadow-sm dark:border-slate-700 dark:bg-slate-900"
-    >
-      <h2 className="text-lg font-semibold text-gray-800 dark:text-slate-100">Admin profile</h2>
-      <p className="mt-1 text-sm text-gray-500 dark:text-slate-400">Signed in as {userId}</p>
-      <p className="mt-2 break-all text-sm text-gray-600 dark:text-slate-400">
-        Admin ID: <code>{adminId}</code>
-      </p>
+    <div className="space-y-6">
+      <form
+        onSubmit={onSave}
+        className="max-w-xl rounded-2xl border border-gray-200 bg-white p-6 shadow-sm dark:border-slate-700 dark:bg-slate-900"
+      >
+        <h2 className="text-lg font-semibold text-gray-800 dark:text-slate-100">Admin profile</h2>
+        <p className="mt-1 text-sm text-gray-500 dark:text-slate-400">Signed in as {userId}</p>
+        <p className="mt-2 break-all text-sm text-gray-600 dark:text-slate-400">
+          Admin ID: <code>{adminId}</code>
+        </p>
       <label
         htmlFor="admin-profile-email"
         className="mt-5 block text-sm font-medium text-gray-700 dark:text-slate-200"
@@ -797,13 +794,34 @@ export function AdminProfilePanel({
         placeholder="Leave blank to keep current password"
         className={`mt-1 ${adminFieldClass}`}
       />
-      <button
-        type="submit"
-        disabled={isSaving}
-        className="mt-5 rounded-xl bg-emerald-600 px-5 py-3 font-semibold text-white disabled:opacity-60"
-      >
-        {isSaving ? "Saving..." : "Save Profile"}
-      </button>
-    </form>
+        <button
+          type="submit"
+          disabled={isSaving}
+          className="mt-5 rounded-xl bg-emerald-600 px-5 py-3 font-semibold text-white disabled:opacity-60"
+        >
+          {isSaving ? "Saving..." : "Save Profile"}
+        </button>
+      </form>
+      <section>
+        <div className="mb-3">
+          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+            Send with HFConnect Template
+          </h2>
+          <p className="mt-1 text-sm leading-6 text-slate-600 dark:text-slate-400">
+            Profile ID and Template ID come from this profile and your selected
+            template. Paste a send-enabled API key, choose a sender account
+            unless the key is already bound to one, and enter registered
+            recipient accounts. Send one message or queue a bulk chat batch.
+            This uses HFConnect chat, not carrier SMS.
+          </p>
+        </div>
+      <WhatsAppTemplateBuilder
+        adminId={adminId}
+        templates={templates}
+        isPlatformAdmin={isPlatformAdmin}
+        onCreateTemplate={onCreateTemplate}
+      />
+      </section>
+    </div>
   );
 }
