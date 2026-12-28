@@ -69,6 +69,7 @@ export default function ConnectionApiTest({
   const [senderAccounts, setSenderAccounts] = useState<SenderAccountOption[]>([]);
   const [senderAccountsAdminId, setSenderAccountsAdminId] = useState("");
   const [senderAccountsError, setSenderAccountsError] = useState("");
+  const [adminPhoneNumber, setAdminPhoneNumber] = useState("");
   const [selectedApiKeyId, setSelectedApiKeyId] = useState("");
   const [recipientInput, setRecipientInput] = useState("");
   const [messageText, setMessageText] = useState(sampleMessage);
@@ -99,6 +100,7 @@ export default function ConnectionApiTest({
         );
         const result = (await response.json().catch(() => null)) as {
           error?: string;
+          adminPhoneNumber?: string;
           accounts?: SenderAccountOption[];
         } | null;
         if (!response.ok) {
@@ -106,6 +108,7 @@ export default function ConnectionApiTest({
         }
         if (!cancelled) {
           setSenderAccounts(result?.accounts || []);
+          setAdminPhoneNumber(result?.adminPhoneNumber || "");
           setSenderAccountsAdminId(selectedOwnerAdminId);
           setSenderAccountsError("");
         }
@@ -113,6 +116,7 @@ export default function ConnectionApiTest({
         console.error("[admin] Failed to load sender accounts:", cause);
         if (!cancelled) {
           setSenderAccounts([]);
+          setAdminPhoneNumber("");
           setSenderAccountsAdminId(selectedOwnerAdminId);
           setSenderAccountsError(
             cause instanceof Error
@@ -152,6 +156,8 @@ export default function ConnectionApiTest({
   const activeSenderAccount = availableSenderAccounts.find(
     (account) => account.id === activeSenderUserId,
   );
+  const activeAdminPhoneNumber =
+    senderAccountsAdminId === selectedOwnerAdminId ? adminPhoneNumber : "";
   const [connectionChecks, setConnectionChecks] =
     useState<ConnectionChecks | null>(null);
 
@@ -551,7 +557,7 @@ export default function ConnectionApiTest({
           </span>
         </label>
         <label className="grid gap-1 text-sm font-medium text-slate-700 dark:text-slate-200">
-          Sender phone number
+          Chat sender account
           <select
             value={activeSenderUserId}
             onChange={(event) => setSenderUserId(event.target.value)}
@@ -584,7 +590,12 @@ export default function ConnectionApiTest({
           <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
             Workspace Admin ID: <code>{selectedOwnerAdminId || "Unavailable"}</code>
             <br />
-            Sender phone:{" "}
+            Sender phone number (Admin Profile):{" "}
+            <code>
+              {activeAdminPhoneNumber || "Not set in Admin Profile"}
+            </code>
+            <br />
+            Selected chat account phone:{" "}
             <code>
               {activeSenderAccount?.mobile ||
                 (activeSenderUserId ? "Not available" : "Select a sender")}

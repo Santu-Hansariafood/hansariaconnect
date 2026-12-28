@@ -29,7 +29,10 @@ export async function GET(req: NextRequest) {
     }
 
     await connectDB();
-    const owner = await Admin.findById(requestedAdminId, "userId").lean();
+    const owner = await Admin.findById(
+      requestedAdminId,
+      "userId smsContactNumber",
+    ).lean();
     if (!owner) {
       return NextResponse.json(
         { error: "Admin workspace not found" },
@@ -58,6 +61,7 @@ export async function GET(req: NextRequest) {
     );
 
     return NextResponse.json({
+      adminPhoneNumber: owner.smsContactNumber || "",
       accounts: users.map((user) => ({
         id: String(user._id),
         mobile: user.mobile,
