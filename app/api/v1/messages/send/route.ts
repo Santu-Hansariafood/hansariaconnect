@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Types } from "mongoose";
 import { z } from "zod";
-import { validateApiKey } from "@/lib/apiKeyAuth";
+import { validateMessageApiKey } from "@/lib/apiKeyAuth";
 import { connectDB } from "@/lib/db/db";
 import Message from "@/models/message/Message";
 import Conversation from "@/models/conversation/Conversation";
@@ -92,7 +92,7 @@ const normalizeIndianMobile = (value: string): string | null => {
 
 export async function POST(req: NextRequest) {
   try {
-    const authResult = await validateApiKey(req, "sendMessage");
+    const authResult = await validateMessageApiKey(req, "sendMessage");
     if ("error" in authResult) {
       return NextResponse.json(
         { success: false, error: authResult.error },

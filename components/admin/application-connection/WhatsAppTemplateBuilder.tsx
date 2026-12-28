@@ -45,11 +45,8 @@ export default function WhatsAppTemplateBuilder({
   const [recipient, setRecipient] = useState("");
   const [connectionMethod, setConnectionMethod] =
     useState<ConnectionMethod>("JavaScript");
-  const [apiKey, setApiKey] = useState("");
-  const [senderUserId, setSenderUserId] = useState("");
   const [isSending, setIsSending] = useState(false);
   const [isLoadingRecipients, setIsLoadingRecipients] = useState(false);
-  const [isApiKeyVisible, setIsApiKeyVisible] = useState(false);
   const [sendResult, setSendResult] = useState<SendResult | null>(null);
   const [copyStatus, setCopyStatus] = useState("");
   const [clockTime, setClockTime] = useState("");
@@ -137,7 +134,6 @@ export default function WhatsAppTemplateBuilder({
         templateId: template._id,
         language: activeLanguage,
         toUserId: recipient.trim() || "RECIPIENT_MOBILE",
-        ...(senderUserId.trim() ? { fromUserId: senderUserId.trim() } : {}),
         variables: values,
       }
     : null;
@@ -152,9 +148,6 @@ HFCONNECT_MESSAGE_URL=${API_BASE_URL}/api/v1/messages`;
         ? {
             adminId: template.adminId,
             templateId: template._id,
-            ...(senderUserId.trim()
-              ? { fromUserId: senderUserId.trim() }
-              : {}),
             recipients: recipients.map((toUserId) => ({
               toUserId,
               language: activeLanguage,
@@ -244,14 +237,6 @@ echo $body;`,
   const copyConnectionDetails = () =>
     copyText(connectionDetails, "Connection details");
 
-  const copyApiKey = () => {
-    if (!apiKey.trim()) {
-      setCopyStatus("Paste an API key before copying it.");
-      return;
-    }
-    return copyText(apiKey.trim(), "API key");
-  };
-
   const selectAllAccounts = async () => {
     setIsLoadingRecipients(true);
     setSendResult(null);
@@ -320,22 +305,14 @@ echo $body;`,
       });
       return;
     }
-    if (!apiKey.trim()) {
-      setSendResult({
-        ok: false,
-        kind: "error",
-        text: "Paste an API key created for this workspace.",
-      });
-      return;
-    }
     setIsSending(true);
     setSendResult(null);
     try {
       const response = await fetch("/api/v1/messages", {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${apiKey.trim()}`,
           "Content-Type": "application/json",
+          "x-hfconnect-primary-workspace-id": adminId,
         },
         body: JSON.stringify(requestPayload),
       });
@@ -679,53 +656,11 @@ echo $body;`,
             chooses the payload shape; no mode selection is needed.
           </span>
         </div>
-        <label className="grid gap-1 text-sm font-medium text-slate-700 dark:text-slate-200">
-          Sender chat account ID (required unless already bound to the API key)
-          <input
-            value={senderUserId}
-            onChange={(event) => setSenderUserId(event.target.value)}
-            className="rounded-lg border border-slate-300 px-3 py-2 font-normal dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-            placeholder="Existing account's 24-character ID"
-          />
-          <span className="text-xs font-normal text-slate-500">
-            Use an existing HansariaConnect user account ID, not the workspace
-            adminId or a phone number. You can also bind the sender to the API
-            key and leave this blank.
-          </span>
-        </label>
-        <label className="grid gap-1 text-sm font-medium text-slate-700 sm:col-span-2 dark:text-slate-200">
-          API key
-          <div className="flex gap-2">
-            <input
-              type={isApiKeyVisible ? "text" : "password"}
-              autoComplete="off"
-              value={apiKey}
-              onChange={(event) => setApiKey(event.target.value.trim())}
-              className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 font-normal dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-              placeholder="Paste the key shown when you created it"
-            />
-            <button
-              type="button"
-              onClick={() => setIsApiKeyVisible((visible) => !visible)}
-              aria-label={isApiKeyVisible ? "Hide API key" : "Show API key"}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800"
-            >
-              {isApiKeyVisible ? "Hide" : "Show"}
-            </button>
-            <button
-              type="button"
-              onClick={() => void copyApiKey()}
-              disabled={!apiKey.trim()}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-600 dark:text-slate-200"
-            >
-              Copy key
-            </button>
-          </div>
-          <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
-            This reveals only the key pasted here. Previously created keys
-            cannot be retrieved; create a new key if you no longer have one.
-          </span>
-        </label>
+        <p className="rounded-lg bg-emerald-50 p-3 text-xs leading-5 text-emerald-900 sm:col-span-2">
+          Admin Profile test sends use this workspace&apos;s active primary API
+          key and its bound sender account. The key secret stays on the server
+          and is not exposed here.
+        </p>
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-3 rounded-2xl bg-[#f0f2f5] p-3">
