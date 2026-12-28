@@ -45,6 +45,8 @@ type RecipientResult = {
   error?: string;
 };
 
+type ConnectionChecks = Record<string, "ok" | "failed" | "skipped">;
+
 const requestTemplate = `curl -X POST "https://hfconnect.in/api/v1/messages/send" \\
   -H "Authorization: Bearer $HANSARIA_API_KEY" \\
   -H "Content-Type: application/json" \\
@@ -71,7 +73,9 @@ export default function ConnectionApiTest({
   const [recipientInput, setRecipientInput] = useState("");
   const [messageText, setMessageText] = useState(sampleMessage);
   const [recipientResults, setRecipientResults] = useState<RecipientResult[]>([]);
-  const [busy, setBusy] = useState<"key" | "send" | "bulk" | null>(null);
+  const [busy, setBusy] = useState<
+    "key" | "check" | "send" | "bulk" | null
+  >(null);
   const [testKeyCreated, setTestKeyCreated] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
@@ -132,17 +136,81 @@ export default function ConnectionApiTest({
       !key.isExpired &&
       key.permissions.sendMessage,
   );
+  const primarySendKey = activeSendKeys.find((key) => key.isPrimary);
   const availableSenderAccounts =
     senderAccountsAdminId === selectedOwnerAdminId ? senderAccounts : [];
   const effectiveSelectedApiKeyId =
     selectedApiKeyId ||
+    primarySendKey?._id ||
     (activeSendKeys.length === 1 ? activeSendKeys[0]._id : "");
   const selectedApiKey = activeSendKeys.find(
     (key) => key._id === effectiveSelectedApiKeyId,
   );
+  const usesPrimarySession = Boolean(selectedApiKey?.isPrimary);
+  const activeSenderUserId =
+    selectedApiKey?.senderUserId || senderUserId;
+  const [connectionChecks, setConnectionChecks] =
+    useState<ConnectionChecks | null>(null);
+
+  const requestHeaders = () => ({
+    "Content-Type": "application/json",
+    ...(usesPrimarySession
+      ? { "x-hfconnect-primary-workspace-id": selectedOwnerAdminId }
+      : { Authorization: `Bearer ${apiKey.trim()}` }),
+  });
+
+  const checkConnection = async () => {
+    if (!effectiveSelectedApiKeyId) {
+      setError("Select an active send-enabled workspace key.");
+      return;
+    }
+    if (!usesPrimarySession && !apiKey.trim() && !testKeyCreated) {
+      setError("Paste the selected key's secret or create a test key.");
+      return;
+    }
+    if (!activeSenderUserId.trim()) {
+      setError("Select or bind a sender chat account before checking.");
+      return;
+    }
+
+    setBusy("check");
+    setError("");
+    setStatus("");
+    setConnectionChecks(null);
+    const query = new URLSearchParams({
+      adminId: selectedOwnerAdminId,
+      senderUserId: activeSenderUserId.trim(),
+      expectedApiKeyId: effectiveSelectedApiKeyId,
+    });
+    try {
+      const response = await fetch(
+        `/api/v1/connection/test?${query.toString()}`,
+        { headers: requestHeaders(), cache: "no-store" },
+      );
+      const result = (await response.json().catch(() => null)) as {
+        success?: boolean;
+        error?: string;
+        message?: string;
+        checks?: ConnectionChecks;
+      } | null;
+      setConnectionChecks(result?.checks || null);
+      if (!response.ok || !result?.success) {
+        throw new Error(result?.error || `Check failed: ${response.status}`);
+      }
+      setStatus(result.message || "Connection check passed.");
+    } catch (cause: unknown) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Failed to check the workspace connection.",
+      );
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const createTestKey = async () => {
-    if (!senderUserId.trim()) {
+    if (!activeSenderUserId.trim()) {
       setError("Select an existing sender account before creating a test key.");
       return;
     }
@@ -156,7 +224,7 @@ export default function ConnectionApiTest({
         body: JSON.stringify({
           name: "Connection test (24 hours)",
           adminId: selectedOwnerAdminId,
-          senderUserId: senderUserId.trim(),
+          senderUserId: activeSenderUserId.trim(),
           testOnly: true,
         }),
       });
@@ -190,7 +258,7 @@ export default function ConnectionApiTest({
   };
 
   const sendTestMessage = async () => {
-    if (!apiKey.trim()) {
+    if (!usesPrimarySession && !apiKey.trim() && !testKeyCreated) {
       setError(
         effectiveSelectedApiKeyId
           ? "Paste the secret for the selected active key, or create a new test key."
@@ -203,10 +271,10 @@ export default function ConnectionApiTest({
       return;
     }
     if (!effectiveSelectedApiKeyId) {
-      setError("Select the active key that matches the key entered above.");
+      setError("Select an active send-enabled workspace key.");
       return;
     }
-    if (!senderUserId.trim()) {
+    if (!activeSenderUserId.trim()) {
       setError("Select an existing sender account.");
       return;
     }
@@ -226,6 +294,7 @@ export default function ConnectionApiTest({
     setBusy("send");
     setError("");
     setStatus("");
+    setConnectionChecks(null);
     setRecipientResults([]);
     const results: RecipientResult[] = [];
     try {
@@ -233,12 +302,9 @@ export default function ConnectionApiTest({
         try {
           const response = await fetch("/api/v1/messages/send", {
             method: "POST",
-            headers: {
-              Authorization: `Bearer ${apiKey.trim()}`,
-              "Content-Type": "application/json",
-            },
+            headers: requestHeaders(),
             body: JSON.stringify({
-              fromUserId: senderUserId.trim(),
+              fromUserId: activeSenderUserId.trim(),
               toUserId: recipient,
               text: messageText.trim(),
               expectedApiKeyId: effectiveSelectedApiKeyId,
@@ -285,7 +351,7 @@ export default function ConnectionApiTest({
   };
 
   const sendBulkTestMessage = async () => {
-    if (!apiKey.trim()) {
+    if (!usesPrimarySession && !apiKey.trim() && !testKeyCreated) {
       setError(
         effectiveSelectedApiKeyId
           ? "Paste the secret for the selected active key, or create a new test key."
@@ -298,10 +364,10 @@ export default function ConnectionApiTest({
       return;
     }
     if (!effectiveSelectedApiKeyId) {
-      setError("Select the active key that matches the key entered above.");
+      setError("Select an active send-enabled workspace key.");
       return;
     }
-    if (!senderUserId.trim()) {
+    if (!activeSenderUserId.trim()) {
       setError("Select an existing sender account.");
       return;
     }
@@ -326,17 +392,15 @@ export default function ConnectionApiTest({
     setBusy("bulk");
     setError("");
     setStatus("");
+    setConnectionChecks(null);
     setRecipientResults([]);
     try {
       const response = await fetch("/api/v1/messages/bulk", {
         method: "POST",
-        headers: {
-          Authorization: `Bearer ${apiKey.trim()}`,
-          "Content-Type": "application/json",
-        },
+        headers: requestHeaders(),
         body: JSON.stringify({
           expectedApiKeyId: effectiveSelectedApiKeyId,
-          fromUserId: senderUserId.trim(),
+          fromUserId: activeSenderUserId.trim(),
           text: messageText.trim(),
           recipients: recipients.map((toUserId) => ({ toUserId })),
         }),
@@ -396,16 +460,12 @@ export default function ConnectionApiTest({
           Send in-app messages
         </h3>
         <p className="mt-1 text-sm leading-6 text-slate-600 dark:text-slate-400">
-          Send messages through HansariaConnect chat, not carrier SMS. Select
-          an active send key for this workspace, or create a short-lived test
-          key that is selected automatically. Existing key secrets are shown
-          only once, so paste that key&apos;s secret if you choose an existing
-          key. Super admins can select a workspace; admins see their own
-          workspace. Use already registered recipients; there is no need to
-          register them again. The copied request assumes the sender is bound
-          to the API key; unbound keys must include the matching{" "}
-          <code>fromUserId</code>. Use the bulk button to create a job visible
-          in In-app message history.
+          These tools test HansariaConnect in-app chat delivery, not carrier
+          SMS. The active primary key is selected by default and used through
+          your authenticated admin session; other keys require their secret.
+          Super admins can select a workspace; admins see their own. Use
+          registered recipients, then run a connection check (no message is
+          sent) or explicitly send a test chat message.
         </p>
       </div>
 
@@ -421,6 +481,7 @@ export default function ConnectionApiTest({
                 setSenderUserId("");
                 setSelectedApiKeyId("");
                 setTestKeyCreated(false);
+                setConnectionChecks(null);
                 setRecipientResults([]);
                 setError("");
                 setStatus("");
@@ -452,6 +513,7 @@ export default function ConnectionApiTest({
               setApiKey("");
               setTestKeyCreated(false);
               setKeyCopyStatus("");
+              setConnectionChecks(null);
               setSenderUserId(nextKey?.senderUserId || "");
             }}
             className="rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
@@ -479,14 +541,16 @@ export default function ConnectionApiTest({
           </select>
           <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
             {activeSendKeys.length
-              ? "Choose the key whose secret you are using. The ID suffix and primary label help distinguish keys."
+              ? usesPrimarySession
+                ? "The primary key is selected by default. It is used through your authenticated admin session; its secret is not exposed."
+                : "Select an active key and provide its secret below. The ID suffix and primary label help distinguish keys."
               : "No active send-enabled keys found in this workspace. Create a temporary test key below."}
           </span>
         </label>
         <label className="grid gap-1 text-sm font-medium text-slate-700 dark:text-slate-200">
           Sender chat account ID
           <select
-            value={senderUserId}
+            value={activeSenderUserId}
             onChange={(event) => setSenderUserId(event.target.value)}
             disabled={
               senderAccountsLoading ||
@@ -500,12 +564,12 @@ export default function ConnectionApiTest({
                 ? "Loading sender accounts..."
                 : "Select a sender account"}
             </option>
-            {senderUserId &&
+            {activeSenderUserId &&
               !availableSenderAccounts.some(
-                (account) => account.id === senderUserId,
+                (account) => account.id === activeSenderUserId,
               ) && (
-                <option value={senderUserId}>
-                  {senderUserId} - bound to selected API key
+                <option value={activeSenderUserId}>
+                  {activeSenderUserId} - bound to selected API key
                 </option>
               )}
             {availableSenderAccounts.map((account) => (
@@ -593,58 +657,75 @@ export default function ConnectionApiTest({
             Each recipient with a registered HansariaConnect account receives this as an in-app chat message.
           </span>
         </label>
-        <label className="grid gap-1 text-sm font-medium text-slate-700 dark:text-slate-200 sm:col-span-2">
-          Workspace API key
-          <span className="flex flex-wrap gap-2">
-            <input
-              type="text"
-              autoComplete="off"
-              value={apiKey}
-              onChange={(event) => setApiKey(event.target.value.trim())}
-              className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-              placeholder={
-                effectiveSelectedApiKeyId
-                  ? "Paste the selected key's secret, or create a test key"
-                  : "Select an active key or create a test key"
-              }
-            />
-            <button
-              type="button"
-              onClick={copyApiKey}
-              disabled={!apiKey}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-600 dark:text-slate-200"
-            >
-              Copy key
-            </button>
-          </span>
-          <span aria-live="polite" className="min-h-4 text-xs font-normal text-slate-500 dark:text-slate-400">
-            {keyCopyStatus ||
-              (testKeyCreated
-                ? "The generated key is already selected for sending; no paste is needed."
-                : effectiveSelectedApiKeyId
-                  ? "Existing keys are selected by name, but their secret must be pasted because it cannot be retrieved."
-                  : "Select an active key and paste its secret, or create a 24-hour key below to fill this automatically.")}
-          </span>
-        </label>
+        {usesPrimarySession ? (
+          <p className="rounded-lg bg-emerald-50 p-3 text-xs leading-5 text-emerald-900 sm:col-span-2">
+            The active primary key is used server-side for the connection
+            check and test sends. Its secret is not retrieved or exposed.
+          </p>
+        ) : (
+          <label className="grid gap-1 text-sm font-medium text-slate-700 dark:text-slate-200 sm:col-span-2">
+            Workspace API key
+            <span className="flex flex-wrap gap-2">
+              <input
+                type="password"
+                autoComplete="off"
+                value={apiKey}
+                onChange={(event) => setApiKey(event.target.value.trim())}
+                className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                placeholder={
+                  effectiveSelectedApiKeyId
+                    ? "Paste the selected key's secret, or create a test key"
+                    : "Select an active key or create a test key"
+                }
+              />
+              <button
+                type="button"
+                onClick={copyApiKey}
+                disabled={!apiKey}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-600 dark:text-slate-200"
+              >
+                Copy key
+              </button>
+            </span>
+            <span aria-live="polite" className="min-h-4 text-xs font-normal text-slate-500 dark:text-slate-400">
+              {keyCopyStatus ||
+                (testKeyCreated
+                  ? "The generated key is already selected for sending; no paste is needed."
+                  : effectiveSelectedApiKeyId
+                    ? "Existing non-primary keys require their secret; it cannot be retrieved."
+                    : "Select an active key and paste its secret, or create a 24-hour key below.")}
+            </span>
+          </label>
+        )}
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-3">
+        {!usesPrimarySession && (
+          <button
+            type="button"
+            onClick={createTestKey}
+            disabled={
+              busy !== null ||
+              !selectedOwnerAdminId ||
+              testKeyCreated ||
+              Boolean(apiKey.trim())
+            }
+            className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-600 dark:text-slate-200"
+          >
+            {busy === "key"
+              ? "Creating key..."
+              : testKeyCreated
+                ? "Test key created"
+                : "Create and use 24-hour test key"}
+          </button>
+        )}
         <button
           type="button"
-          onClick={createTestKey}
-          disabled={
-            busy !== null ||
-            !selectedOwnerAdminId ||
-            testKeyCreated ||
-            Boolean(apiKey.trim())
-          }
-          className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-600 dark:text-slate-200"
+          onClick={checkConnection}
+          disabled={busy !== null || !effectiveSelectedApiKeyId}
+          className="rounded-lg border border-indigo-300 px-4 py-2 text-sm font-semibold text-indigo-800 disabled:cursor-not-allowed disabled:opacity-50 dark:border-indigo-700 dark:text-indigo-300"
         >
-          {busy === "key"
-            ? "Creating key..."
-            : testKeyCreated
-              ? "Test key created"
-              : "Create and use 24-hour test key"}
+          {busy === "check" ? "Checking..." : "Check connection (sends nothing)"}
         </button>
         <button
           type="button"
@@ -652,7 +733,7 @@ export default function ConnectionApiTest({
           disabled={busy !== null}
           className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:bg-slate-400"
         >
-          {busy === "send" ? "Sending..." : "Send message(s)"}
+          {busy === "send" ? "Sending..." : "Send test chat message(s)"}
         </button>
         <button
           type="button"
@@ -660,7 +741,7 @@ export default function ConnectionApiTest({
           disabled={busy !== null}
           className="rounded-lg bg-indigo-700 px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:bg-slate-400"
         >
-          {busy === "bulk" ? "Queueing bulk..." : "Queue bulk test"}
+          {busy === "bulk" ? "Queueing bulk..." : "Queue test chat batch"}
         </button>
         <span
           aria-live="polite"
@@ -669,6 +750,28 @@ export default function ConnectionApiTest({
           {error || status}
         </span>
       </div>
+
+      {connectionChecks && (
+        <ul
+          className="mt-3 grid gap-2 sm:grid-cols-2"
+          aria-label="Connection check results"
+        >
+          {Object.entries(connectionChecks).map(([name, check]) => (
+            <li
+              key={name}
+              className={`rounded-lg px-3 py-2 text-sm ${
+                check === "ok"
+                  ? "bg-emerald-50 text-emerald-800"
+                  : check === "failed"
+                    ? "bg-red-50 text-red-800"
+                    : "bg-slate-100 text-slate-600"
+              }`}
+            >
+              <span className="font-semibold">{name}:</span> {check}
+            </li>
+          ))}
+        </ul>
+      )}
 
       {recipientResults.length > 0 && (
         <ul className="mt-4 space-y-2">

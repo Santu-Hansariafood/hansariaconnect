@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Types } from "mongoose";
-import { validateApiKey } from "@/lib/apiKeyAuth";
+import { validateMessageApiKey } from "@/lib/apiKeyAuth";
 import { getApiCorsOrigin } from "@/lib/apiCors";
 import { connectDB } from "@/lib/db/db";
 import Admin from "@/models/admin/Admin";
@@ -45,11 +45,23 @@ export async function GET(req: NextRequest) {
     );
   };
 
-  const authResult = await validateApiKey(req, "sendMessage");
+  const authResult = await validateMessageApiKey(req, "sendMessage");
   if ("error" in authResult) {
     return failure("apiKey", authResult.status ?? 401, authResult.error);
   }
   checks.apiKey = "ok";
+  const expectedApiKeyId =
+    req.nextUrl.searchParams.get("expectedApiKeyId")?.trim() || "";
+  if (
+    expectedApiKeyId &&
+    String(authResult.apiKey._id) !== expectedApiKeyId
+  ) {
+    return failure(
+      "apiKey",
+      403,
+      "The checked API key does not match the selected workspace key.",
+    );
+  }
 
   /*
    * Everything past the API key is optional, so the simplest possible
