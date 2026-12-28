@@ -233,6 +233,101 @@ export default function ConnectionApiTest({
         testTemplateVariables,
       ).text
     : "";
+  const isRateTemplate = [
+    "commodity",
+    "company",
+    "location",
+    "rate",
+    "quantity",
+    "updated",
+  ].every((name) => templateVariableNames.includes(name));
+  const variableMapper = isRateTemplate
+    ? `function mapTemplateVariables(rate) {
+  return {
+    commodity: rate.commodity || "",
+    company: rate.group || "",
+    location: rate.origin || "",
+    rate: String(rate.rate ?? ""),
+    quantity: String(rate.quantity ?? ""),
+    updated: rate.endTime || ""
+  };
+}`
+    : templateVariableNames.length
+      ? `function mapTemplateVariables(record) {
+  return {
+${templateVariableNames
+  .map(
+    (name) =>
+      `    ${JSON.stringify(name)}: record[${JSON.stringify(name)}] ?? "",`,
+  )
+  .join("\n")}
+  };
+}`
+      : "function mapTemplateVariables() { return {}; }";
+  const variableSource = isRateTemplate ? "rate" : "record";
+  const integrationEnvironment = `HANSARIA_API_BASE_URL=https://hfconnect.in/api/v1
+HANSARIA_MESSAGES_ENDPOINT=https://hfconnect.in/api/v1/messages
+HANSARIA_SEND_ENDPOINT=https://hfconnect.in/api/v1/messages/send
+HANSARIA_BULK_ENDPOINT=https://hfconnect.in/api/v1/messages/bulk
+HANSARIA_API_KEY=PASTE_YOUR_ACTIVE_KEY_SECRET_HERE
+HANSARIA_ADMIN_ID=${selectedOwnerAdminId}
+HANSARIA_TEMPLATE_ID=${selectedTemplate?._id || "SELECT_A_SAVED_TEMPLATE"}
+HANSARIA_TEMPLATE_LANGUAGE=${activeTemplateLanguage}`;
+  const integrationJavaScript = `const API_URL =
+  process.env.HANSARIA_MESSAGES_ENDPOINT ||
+  "https://hfconnect.in/api/v1/messages";
+
+${variableMapper}
+
+async function sendTemplate({ toUserId, recipients, variables = {} }) {
+  const apiKey = process.env.HANSARIA_API_KEY;
+  const adminId = process.env.HANSARIA_ADMIN_ID;
+  const templateId = process.env.HANSARIA_TEMPLATE_ID;
+  const language = process.env.HANSARIA_TEMPLATE_LANGUAGE || "en";
+
+  if (!apiKey || !adminId || !templateId) {
+    throw new Error("Set HANSARIA_API_KEY, HANSARIA_ADMIN_ID, and HANSARIA_TEMPLATE_ID on the server.");
+  }
+  if (!Array.isArray(recipients) && !toUserId) {
+    throw new Error("Provide toUserId or recipients.");
+  }
+  if (Array.isArray(recipients) && recipients.length === 0) {
+    throw new Error("Provide at least one recipient.");
+  }
+
+  const common = { adminId, templateId };
+  const payload = Array.isArray(recipients)
+    ? {
+        ...common,
+        recipients: recipients.map((item) => {
+          const recipient =
+            typeof item === "string" ? { toUserId: item } : item;
+          return {
+            toUserId: recipient.toUserId,
+            language: recipient.language || language,
+            variables: recipient.variables || variables,
+          };
+        }),
+      }
+    : { ...common, toUserId, language, variables };
+
+  const response = await fetch(API_URL, {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + apiKey,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(payload),
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    throw new Error(result.error || \`HansariaConnect request failed: \${response.status}\`);
+  }
+  return result;
+}
+
+// Single: await sendTemplate({ toUserId: "REGISTERED_RECIPIENT_MOBILE", variables: mapTemplateVariables(${variableSource}) });
+// Bulk: await sendTemplate({ recipients: records.map(({ mobile, ${variableSource} }) => ({ toUserId: mobile, variables: mapTemplateVariables(${variableSource}) })) });`;
   const [connectionChecks, setConnectionChecks] =
     useState<ConnectionChecks | null>(null);
 
@@ -545,6 +640,15 @@ export default function ConnectionApiTest({
       setCopyStatus("Request template copied.");
     } catch {
       setCopyStatus("Copy failed. Select the request and copy it manually.");
+    }
+  };
+
+  const copyIntegrationText = async (value: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopyStatus(`${label} copied.`);
+    } catch {
+      setCopyStatus(`Copy failed. Select the ${label.toLowerCase()} and copy it manually.`);
     }
   };
 
@@ -1028,6 +1132,66 @@ export default function ConnectionApiTest({
         HansariaConnect. It still uses one of the workspace&apos;s three key
         slots, so delete it from API key settings after testing.
       </p>
+
+      {selectedTemplate && (
+        <div className="mt-4 space-y-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 dark:border-emerald-900 dark:bg-emerald-950/30">
+          <div>
+            <h4 className="font-semibold text-emerald-950 dark:text-emerald-100">
+              Copy-paste setup for your other app
+            </h4>
+            <p className="mt-1 text-sm leading-5 text-emerald-900 dark:text-emerald-200">
+              Copy the server environment and JavaScript helper. Replace the
+              API-key placeholder with your active key secret on the other
+              app&apos;s server. The secret is never copied from HansariaConnect.
+              The request automatically uses single delivery for{" "}
+              <code>toUserId</code> or bulk delivery for{" "}
+              <code>recipients</code>. Use a key with its sender account bound
+              in Workspace keys, and adapt the sample recipient/data names to
+              your app.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                void copyIntegrationText(integrationEnvironment, ".env settings")
+              }
+              className="rounded-lg bg-emerald-800 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-900"
+            >
+              Copy .env settings
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                void copyIntegrationText(integrationJavaScript, "JavaScript helper")
+              }
+              className="rounded-lg border border-emerald-800 px-3 py-2 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 dark:text-emerald-100 dark:hover:bg-emerald-900/40"
+            >
+              Copy JavaScript helper
+            </button>
+          </div>
+          <details>
+            <summary className="cursor-pointer text-xs font-semibold text-emerald-950 dark:text-emerald-100">
+              Preview copy-paste files
+            </summary>
+            <p className="mt-3 text-xs font-semibold text-emerald-950 dark:text-emerald-100">
+              .env
+            </p>
+            <pre className="mt-1 max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-950 p-3 text-xs leading-5 text-slate-100">
+              <code>{integrationEnvironment}</code>
+            </pre>
+            <p className="mt-3 text-xs font-semibold text-emerald-950 dark:text-emerald-100">
+              JavaScript
+            </p>
+            <pre className="mt-1 max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-950 p-3 text-xs leading-5 text-slate-100">
+              <code>{integrationJavaScript}</code>
+            </pre>
+          </details>
+          <p aria-live="polite" className="min-h-4 text-xs text-emerald-900 dark:text-emerald-200">
+            {copyStatus}
+          </p>
+        </div>
+      )}
 
       <div className="mt-4 rounded-xl bg-slate-950 p-4 text-xs text-slate-100">
         <div className="flex flex-wrap items-center justify-between gap-3">
