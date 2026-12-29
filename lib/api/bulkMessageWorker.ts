@@ -19,7 +19,7 @@ import { dispatchApiKeyWebhookEvent } from "@/lib/webhooks";
 
 const MAX_ATTEMPTS = 5;
 const JOB_LEASE_MS = 5 * 60_000;
-const RECIPIENTS_PER_BATCH = 10;
+const RECIPIENTS_PER_BATCH = 1;
 const bulkPayloadSchema = z.array(
   z.object({
     toUserId: z.string(),
@@ -417,7 +417,9 @@ export async function processNextBulkMessageRecipient(): Promise<boolean> {
     }
   };
 
-  await Promise.all(recipientIndices.map(processRecipient));
+  for (const recipientIndex of recipientIndices) {
+    await processRecipient(recipientIndex);
+  }
 
   const updatedJob: IBulkMessageJob | null = await BulkMessageJob.findById(
     job._id,

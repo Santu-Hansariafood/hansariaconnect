@@ -652,8 +652,10 @@ echo $body;`,
           </button>
           <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
             One registered number sends one chat message. Two or more
-            automatically queue a bulk job (up to 1,000 accounts). The API
-            chooses the payload shape; no mode selection is needed.
+            automatically queue a bulk job (up to 1,000 accounts), delivered
+            one recipient at a time. Poll the returned job status to see each
+            recipient&apos;s result. This sends in-app chat messages, not
+            carrier SMS.
           </span>
         </div>
         <p className="rounded-lg bg-emerald-50 p-3 text-xs leading-5 text-emerald-900 sm:col-span-2">
