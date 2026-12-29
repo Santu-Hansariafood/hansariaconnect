@@ -266,15 +266,16 @@ ${templateVariableNames
       : "function mapTemplateVariables() { return {}; }";
   const variableSource = isRateTemplate ? "rate" : "record";
   const integrationEnvironment = `HANSARIA_API_BASE_URL=https://hfconnect.in/api/v1
-HANSARIA_MESSAGES_ENDPOINT=https://hfconnect.in/api/v1/messages
+HANSARIA_API_URL=https://hfconnect.in/api/v1/messages
 HANSARIA_SEND_ENDPOINT=https://hfconnect.in/api/v1/messages/send
 HANSARIA_BULK_ENDPOINT=https://hfconnect.in/api/v1/messages/bulk
 HANSARIA_API_KEY=PASTE_YOUR_ACTIVE_KEY_SECRET_HERE
 HANSARIA_ADMIN_ID=${selectedOwnerAdminId}
+HANSARIA_SENDER_USER_ID=${activeSenderUserId || "YOUR_BOUND_CHAT_USER_ID"}
 HANSARIA_TEMPLATE_ID=${selectedTemplate?._id || "SELECT_A_SAVED_TEMPLATE"}
 HANSARIA_TEMPLATE_LANGUAGE=${activeTemplateLanguage}`;
   const integrationJavaScript = `const API_URL =
-  process.env.HANSARIA_MESSAGES_ENDPOINT ||
+  process.env.HANSARIA_API_URL ||
   "https://hfconnect.in/api/v1/messages";
 
 ${variableMapper}
@@ -282,11 +283,15 @@ ${variableMapper}
 async function sendTemplate({ toUserId, recipients, variables = {} }) {
   const apiKey = process.env.HANSARIA_API_KEY;
   const adminId = process.env.HANSARIA_ADMIN_ID;
+  const fromUserId = process.env.HANSARIA_SENDER_USER_ID;
   const templateId = process.env.HANSARIA_TEMPLATE_ID;
   const language = process.env.HANSARIA_TEMPLATE_LANGUAGE || "en";
 
   if (!apiKey || !adminId || !templateId) {
     throw new Error("Set HANSARIA_API_KEY, HANSARIA_ADMIN_ID, and HANSARIA_TEMPLATE_ID on the server.");
+  }
+  if (!fromUserId || fromUserId === "YOUR_BOUND_CHAT_USER_ID") {
+    throw new Error("Set HANSARIA_SENDER_USER_ID to an existing chat account ID, or bind a sender to the API key.");
   }
   if (!Array.isArray(recipients) && !toUserId) {
     throw new Error("Provide toUserId or recipients.");
@@ -295,7 +300,7 @@ async function sendTemplate({ toUserId, recipients, variables = {} }) {
     throw new Error("Provide at least one recipient.");
   }
 
-  const common = { adminId, templateId };
+  const common = { adminId, fromUserId, templateId };
   const payload = Array.isArray(recipients)
     ? {
         ...common,
@@ -327,7 +332,8 @@ async function sendTemplate({ toUserId, recipients, variables = {} }) {
 }
 
 // Single: await sendTemplate({ toUserId: "REGISTERED_RECIPIENT_MOBILE", variables: mapTemplateVariables(${variableSource}) });
-// Bulk: await sendTemplate({ recipients: records.map(({ mobile, ${variableSource} }) => ({ toUserId: mobile, variables: mapTemplateVariables(${variableSource}) })) });`;
+// Bulk: await sendTemplate({ recipients: yourRecords.map((item) => ({ toUserId: item.mobile, variables: mapTemplateVariables(item${isRateTemplate ? ".rate" : ""}) })) });`;
+  const connectionCheckCommand = `curl -sS -H "Authorization: Bearer $HANSARIA_API_KEY" "https://hfconnect.in/api/v1/connection/test?adminId=${encodeURIComponent(selectedOwnerAdminId)}&templateId=${encodeURIComponent(selectedTemplate?._id || "")}${activeSenderUserId ? `&senderUserId=${encodeURIComponent(activeSenderUserId)}` : ""}"`;
   const [connectionChecks, setConnectionChecks] =
     useState<ConnectionChecks | null>(null);
 
@@ -1143,9 +1149,11 @@ async function sendTemplate({ toUserId, recipients, variables = {} }) {
               Copy-paste setup for your other app
             </h4>
             <p className="mt-1 text-sm leading-5 text-emerald-900 dark:text-emerald-200">
-              Copy the server environment and JavaScript helper. Replace the
-              API-key placeholder with your active key secret on the other
-              app&apos;s server. The secret is never copied from HansariaConnect.
+              Copy the <code>.env</code> block into the other app&apos;s server
+              project root, replace the API-key placeholder with your active
+              key secret, and restart that app. Never put this secret in
+              browser/client code or commit the .env file. The secret is never
+              copied from HansariaConnect.
               The request automatically uses single delivery for{" "}
               <code>toUserId</code> or bulk delivery for{" "}
               <code>recipients</code>. Use a key with its sender account bound
@@ -1172,6 +1180,18 @@ async function sendTemplate({ toUserId, recipients, variables = {} }) {
             >
               Copy JavaScript helper
             </button>
+            <button
+              type="button"
+              onClick={() =>
+                void copyIntegrationText(
+                  connectionCheckCommand,
+                  "connection check command",
+                )
+              }
+              className="rounded-lg border border-emerald-800 px-3 py-2 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 dark:text-emerald-100 dark:hover:bg-emerald-900/40"
+            >
+              Copy no-send connection check
+            </button>
           </div>
           <details>
             <summary className="cursor-pointer text-xs font-semibold text-emerald-950 dark:text-emerald-100">
@@ -1188,6 +1208,12 @@ async function sendTemplate({ toUserId, recipients, variables = {} }) {
             </p>
             <pre className="mt-1 max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-950 p-3 text-xs leading-5 text-slate-100">
               <code>{integrationJavaScript}</code>
+            </pre>
+            <p className="mt-3 text-xs font-semibold text-emerald-950 dark:text-emerald-100">
+              Verify connection (sends no message)
+            </p>
+            <pre className="mt-1 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-950 p-3 text-xs leading-5 text-slate-100">
+              <code>{connectionCheckCommand}</code>
             </pre>
           </details>
           <p aria-live="polite" className="min-h-4 text-xs text-emerald-900 dark:text-emerald-200">
