@@ -1,4 +1,4 @@
-import mongoose, { Schema, models, model } from "mongoose";
+import { Schema, models, model } from "mongoose";
 
 const ConversationSchema = new Schema(
   {
@@ -11,6 +11,8 @@ const ConversationSchema = new Schema(
 );
 
 ConversationSchema.index({ userA: 1, userB: 1 }, { unique: true });
+ConversationSchema.index({ userA: 1, lastMessageAt: -1 });
+ConversationSchema.index({ userB: 1, lastMessageAt: -1 });
 
 const Conversation =
   models.Conversation || model("Conversation", ConversationSchema);

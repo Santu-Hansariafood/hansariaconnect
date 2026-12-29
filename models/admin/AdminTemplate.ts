@@ -18,7 +18,7 @@ export interface IAdminTemplate extends Document {
 
 const AdminTemplateSchema = new Schema<IAdminTemplate>(
   {
-    adminId: { type: String, required: true, index: true },
+    adminId: { type: String, required: true },
     name: { type: String, required: true, trim: true },
     body: { type: String, required: true, trim: true },
     subject: { type: String, default: "", trim: true, maxlength: 2000 },
@@ -56,6 +56,8 @@ const AdminTemplateSchema = new Schema<IAdminTemplate>(
   },
   { timestamps: true },
 );
+
+AdminTemplateSchema.index({ adminId: 1, updatedAt: -1 });
 
 export default mongoose.models.AdminTemplate ||
   mongoose.model<IAdminTemplate>("AdminTemplate", AdminTemplateSchema);

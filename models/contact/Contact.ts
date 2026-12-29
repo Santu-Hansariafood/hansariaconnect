@@ -16,7 +16,6 @@ const ContactSchema = new Schema<IContact>(
       type: Schema.Types.ObjectId,
       ref: "User",
       required: true,
-      index: true,
     },
     name: { type: String, required: true },
     mobiles: {
@@ -31,6 +30,8 @@ const ContactSchema = new Schema<IContact>(
   },
   { timestamps: true },
 );
+
+ContactSchema.index({ userId: 1, updatedAt: -1 });
 
 export default mongoose.models.Contact ||
   mongoose.model<IContact>("Contact", ContactSchema);

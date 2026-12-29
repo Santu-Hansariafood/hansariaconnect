@@ -77,6 +77,7 @@ export async function GET(req: NextRequest) {
         redirect_uri: redirectUri,
         grant_type: "authorization_code",
       }),
+      signal: AbortSignal.timeout(15_000),
     });
   } catch (error) {
     console.error("[Google Contacts] Could not exchange authorization code:", error);

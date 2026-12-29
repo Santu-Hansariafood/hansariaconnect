@@ -103,23 +103,25 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
           .filter(Boolean),
       ),
     ];
-    const businessAdmins = adminIds.length
-      ? await Admin.find({ _id: { $in: adminIds } })
-          .select("companyName companyDomain isCompanyVerified")
-          .lean()
-      : [];
+    const [businessAdmins, profiles] = await Promise.all([
+      adminIds.length
+        ? Admin.find({ _id: { $in: adminIds } })
+            .select("companyName companyDomain isCompanyVerified")
+            .lean()
+        : Promise.resolve([]),
+      uniqueUserIds.length
+        ? Profile.find(
+            { userId: { $in: uniqueUserIds } },
+            { userId: 1, name: 1, photo: 1 },
+          ).lean()
+        : Promise.resolve([]),
+    ]);
     const adminMap = new Map(
       businessAdmins.map((admin) => [String(admin._id), admin]),
     );
     const registeredUserMap = new Map(
       registeredUsers.map((user: any) => [String(user._id), user]),
     );
-    const profiles = uniqueUserIds.length
-      ? await Profile.find(
-          { userId: { $in: uniqueUserIds } },
-          { userId: 1, name: 1, photo: 1 },
-        ).lean()
-      : [];
     const profileMap = new Map<string, any>();
     profiles.forEach((p: any) => profileMap.set(String(p.userId), p));
 

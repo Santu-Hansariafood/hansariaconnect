@@ -35,10 +35,14 @@ export async function GET(req: NextRequest) {
         .lean(),
     ]);
     const userIds = users.map((u: any) => u._id);
-    const profiles = await Profile.find({ userId: { $in: userIds } }).lean();
-    const access = await AccessControl.find({
-      userId: { $in: userIds },
-    }).lean();
+    const [profiles, access] = await Promise.all([
+      Profile.find({ userId: { $in: userIds } })
+        .select("userId name about photo")
+        .lean(),
+      AccessControl.find({ userId: { $in: userIds } })
+        .select("userId permissions")
+        .lean(),
+    ]);
     const pMap = new Map<string, any>();
     profiles.forEach((p: any) => pMap.set(String(p.userId), p));
     const aMap = new Map<string, any>();

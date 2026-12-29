@@ -38,34 +38,45 @@ export async function GET(req: NextRequest) {
       adminResult.admin.isSuperAdmin
         ? {}
         : { adminId: String(adminResult.admin._id) },
-    ).sort({ createdAt: -1 });
-    const owners = await Admin.find(
-      { _id: { $in: [...new Set(apiKeys.map((key) => key.adminId))] } },
-      "userId",
-    ).lean();
+    )
+      .select(
+        "adminId name senderUserId isPrimary permissions lastUsed expiresAt isActive createdAt",
+      )
+      .sort({ createdAt: -1 })
+      .lean();
+    const apiKeyIds = apiKeys.map((key) => String(key._id));
+    const ownerAdminIds = [...new Set(apiKeys.map((key) => key.adminId))];
+    const [owners, messageCounts] = await Promise.all([
+      ownerAdminIds.length
+        ? Admin.find({ _id: { $in: ownerAdminIds } }, "userId").lean()
+        : Promise.resolve([]),
+      apiKeyIds.length
+        ? Message.aggregate<{ _id: string; count: number }>([
+            { $match: { apiKeyId: { $in: apiKeyIds } } },
+            { $group: { _id: "$apiKeyId", count: { $sum: 1 } } },
+          ])
+        : Promise.resolve([]),
+    ]);
     const ownerNames = new Map(owners.map((owner) => [String(owner._id), owner.userId]));
-
-    const apiKeysWithUsage = await Promise.all(
-      apiKeys.map(async (key) => ({
-        _id: key._id,
-        adminId: key.adminId,
-        ownerUserId: ownerNames.get(key.adminId) || "Deleted admin",
-        name: key.name,
-        senderUserId: key.senderUserId,
-        isPrimary: key.isPrimary,
-        permissions: key.permissions,
-        lastUsed: key.lastUsed,
-        expiresAt: key.expiresAt,
-        isActive: key.isActive,
-        isExpired: Boolean(
-          key.expiresAt && key.expiresAt.getTime() <= Date.now(),
-        ),
-        createdAt: key.createdAt,
-        sentCount: await Message.countDocuments({
-          apiKeyId: String(key._id),
-        }),
-      })),
+    const sentCounts = new Map(
+      messageCounts.map((item) => [item._id, item.count]),
     );
+    const now = Date.now();
+    const apiKeysWithUsage = apiKeys.map((key) => ({
+      _id: key._id,
+      adminId: key.adminId,
+      ownerUserId: ownerNames.get(key.adminId) || "Deleted admin",
+      name: key.name,
+      senderUserId: key.senderUserId,
+      isPrimary: key.isPrimary,
+      permissions: key.permissions,
+      lastUsed: key.lastUsed,
+      expiresAt: key.expiresAt,
+      isActive: key.isActive,
+      isExpired: Boolean(key.expiresAt && key.expiresAt.getTime() <= now),
+      createdAt: key.createdAt,
+      sentCount: sentCounts.get(String(key._id)) || 0,
+    }));
 
     return NextResponse.json({ apiKeys: apiKeysWithUsage });
   } catch (error: unknown) {

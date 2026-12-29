@@ -155,9 +155,11 @@ export async function GET(
       sort = { createdAt: -1 };
     }
 
-    const docs = fetchAll
+    const fetchedDocs = fetchAll
       ? await Message.find(query).sort({ createdAt: 1 }).lean()
-      : await Message.find(query).sort(sort).limit(limit).lean();
+      : await Message.find(query).sort(sort).limit(limit + 1).lean();
+    const hasMore = !fetchAll && fetchedDocs.length > limit;
+    const docs = hasMore ? fetchedDocs.slice(0, limit) : fetchedDocs;
 
     const ordered = (fetchLast && !fetchAll) || before ? docs.reverse() : docs;
 
@@ -212,13 +214,6 @@ export async function GET(
         : false,
       viewed: Array.isArray(msg.viewedBy) && msg.viewedBy.length > 0,
     }));
-
-    const hasMore = fetchAll
-      ? false
-      : (await Message.countDocuments({
-          ...query,
-          ...(before && { createdAt: { $lt: new Date(before) } }),
-        })) > docs.length;
 
     if (!fetchAll) {
       const cacheKey = CacheKeys.directMessagesPage(

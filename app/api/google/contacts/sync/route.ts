@@ -67,6 +67,7 @@ export async function POST(req: NextRequest) {
           client_secret: clientSecret,
           grant_type: "refresh_token",
         }),
+        signal: AbortSignal.timeout(15_000),
       });
     } catch (error) {
       console.error("[Google Contacts] Could not refresh authorization:", error);
@@ -108,7 +109,10 @@ export async function POST(req: NextRequest) {
     try {
       contactsRes = await fetch(
         `https://people.googleapis.com/v1/people/me/connections?${params}`,
-        { headers: { Authorization: `Bearer ${accessToken}` } },
+        {
+          headers: { Authorization: `Bearer ${accessToken}` },
+          signal: AbortSignal.timeout(15_000),
+        },
       );
     } catch (error) {
       console.error("[Google Contacts] Could not reach People API:", error);

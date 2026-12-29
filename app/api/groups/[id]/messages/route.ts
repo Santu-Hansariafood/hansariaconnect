@@ -165,18 +165,22 @@ export async function GET(
       sort = { createdAt: -1 };
     }
 
-    const docs = fetchAll
+    const fetchedDocs = fetchAll
       ? await GroupMessage.find(query)
           .sort({ createdAt: 1 })
           .select(
             "_id groupId from clientMessageId type text mediaUrl fileName fileSize duration reactions linkTitle linkDescription createdAt deletedForEveryone viewOnce viewedBy",
           )
+          .lean()
       : await GroupMessage.find(query)
           .sort(sort)
-          .limit(limit)
+          .limit(limit + 1)
           .select(
             "_id groupId from clientMessageId type text mediaUrl fileName fileSize duration linkTitle linkDescription createdAt deletedForEveryone viewOnce viewedBy",
-          );
+          )
+          .lean();
+    const hasMore = !fetchAll && fetchedDocs.length > limit;
+    const docs = hasMore ? fetchedDocs.slice(0, limit) : fetchedDocs;
 
     const ordered = (fetchLast && !fetchAll) || before ? docs.reverse() : docs;
 
@@ -218,13 +222,6 @@ export async function GET(
         : false,
       viewed: Array.isArray(msg.viewedBy) && msg.viewedBy.length > 0,
     }));
-
-    const hasMore = fetchAll
-      ? false
-      : (await GroupMessage.countDocuments({
-          ...query,
-          ...(before && { createdAt: { $lt: new Date(before) } }),
-        })) > docs.length;
 
     if (!fetchAll) {
       const cacheKey = CacheKeys.groupMessagesPage(
