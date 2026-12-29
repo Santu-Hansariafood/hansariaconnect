@@ -73,7 +73,12 @@ export default function ConnectionTroubleshooting() {
         request takes message text in <code>text</code>; a bulk request takes
         shared message text in <code>text</code> and recipient numbers in{" "}
         <code>recipients</code>. Saved templates are optional and only needed
-        for template-based messages.
+        for template-based messages. A bulk request can use a sender account
+        already bound to the API key, an internal chat-account ID in{" "}
+        <code>fromUserId</code>, or a registered account phone in{" "}
+        <code>fromPhoneNumber</code>. The sender phone must belong to a
+        HansariaConnect chat account in the key&apos;s workspace; the admin
+        profile phone alone is not a sender account.
       </p>
       <p className="text-sm leading-6 text-slate-600 dark:text-slate-400">
         Bulk sends return HTTP <code>202</code> with a <code>jobId</code> and{" "}

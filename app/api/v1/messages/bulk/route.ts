@@ -20,9 +20,14 @@ import {
 
 const MAX_RECIPIENTS = 1000;
 const messageTypes = ["image", "video", "voice", "pdf", "excel", "file"] as const;
+const senderPhoneSchema = z.union([
+  z.string().trim().min(1).max(32),
+  z.number().int().positive().transform((value) => String(value)),
+]);
 
 const requestSchema = z.object({
   fromUserId: z.string().optional(),
+  fromPhoneNumber: senderPhoneSchema.optional(),
   expectedApiKeyId: z.string().optional(),
   adminId: z.string().optional(),
   templateId: z.string().optional(),
@@ -127,23 +132,20 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const senderId = String(
-      authResult.apiKey.senderUserId || parsedBody.data.fromUserId || "",
-    );
-    if (!Types.ObjectId.isValid(senderId)) {
+    const requestedSenderUserId = parsedBody.data.fromUserId?.trim() || "";
+    const requestedSenderPhone =
+      parsedBody.data.fromPhoneNumber ||
+      (requestedSenderUserId &&
+      !Types.ObjectId.isValid(requestedSenderUserId)
+        ? requestedSenderUserId
+        : "");
+    if (requestedSenderUserId && parsedBody.data.fromPhoneNumber) {
       return NextResponse.json(
-        { success: false, error: "This API key is not bound to a sender account" },
+        {
+          success: false,
+          error: "Provide fromUserId or fromPhoneNumber, not both",
+        },
         { status: 400 },
-      );
-    }
-    if (
-      authResult.apiKey.senderUserId &&
-      parsedBody.data.fromUserId &&
-      String(authResult.apiKey.senderUserId) !== parsedBody.data.fromUserId
-    ) {
-      return NextResponse.json(
-        { success: false, error: "fromUserId must match the sender bound to this API key" },
-        { status: 403 },
       );
     }
 
@@ -151,6 +153,72 @@ export async function POST(req: NextRequest) {
     const keyOwner = await Admin.findById(String(authResult.apiKey.adminId))
       .select("isSuperAdmin")
       .lean();
+    let requestedSenderId = Types.ObjectId.isValid(requestedSenderUserId)
+      ? requestedSenderUserId
+      : "";
+    if (requestedSenderPhone) {
+      const normalizedSenderPhone = normalizeIndianMobile(requestedSenderPhone);
+      if (!normalizedSenderPhone) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: "fromPhoneNumber must be a valid Indian mobile number",
+          },
+          { status: 400 },
+        );
+      }
+
+      const senderQuery: Record<string, unknown> = {
+        mobile: normalizedSenderPhone,
+      };
+      if (!keyOwner?.isSuperAdmin) {
+        senderQuery.$or = [
+          { createdByAdminId: String(authResult.apiKey.adminId) },
+          { createdByAdminId: null },
+        ];
+      }
+      const senderAccount = await User.findOne(senderQuery)
+        .select("_id")
+        .lean();
+      if (!senderAccount) {
+        return NextResponse.json(
+          {
+            success: false,
+            error:
+              "No registered sender chat account was found for this phone number in the API key's workspace.",
+          },
+          { status: 404 },
+        );
+      }
+      requestedSenderId = String(senderAccount._id);
+    }
+
+    if (
+      authResult.apiKey.senderUserId &&
+      requestedSenderId &&
+      String(authResult.apiKey.senderUserId) !== requestedSenderId
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          error:
+            "The supplied sender must match the sender bound to this API key",
+        },
+        { status: 403 },
+      );
+    }
+    const senderId = String(authResult.apiKey.senderUserId || requestedSenderId);
+    if (!Types.ObjectId.isValid(senderId)) {
+      return NextResponse.json(
+        {
+          success: false,
+          error:
+            "Provide fromPhoneNumber or a chat-account ID in fromUserId, or bind a sender to this API key.",
+        },
+        { status: 400 },
+      );
+    }
+
     const requestedAdminId = parsedBody.data.adminId?.trim();
     if (requestedAdminId && !Types.ObjectId.isValid(requestedAdminId)) {
       return NextResponse.json(

@@ -3,6 +3,7 @@ import { Types } from "mongoose";
 import { validateMessageApiKey } from "@/lib/apiKeyAuth";
 import { getApiCorsOrigin } from "@/lib/apiCors";
 import { connectDB } from "@/lib/db/db";
+import { normalizeIndianMobile } from "@/lib/auth/normalizeIndianMobile";
 import Admin from "@/models/admin/Admin";
 import AdminTemplate from "@/models/admin/AdminTemplate";
 import User from "@/models/user/User";
@@ -71,9 +72,9 @@ export async function GET(req: NextRequest) {
    *
    * Add `templateName` to confirm the template resolves as well — the name is
    * what the admin UI shows, so an integration never has to copy an internal
-   * ID. `templateId`, `adminId`, and `senderUserId` are still accepted for
-   * deeper checks; anything not supplied is reported as `skipped` instead of
-   * failing, so a valid key alone returns `success: true`.
+   * ID. `templateId`, `adminId`, `senderUserId`, and `senderPhoneNumber` are
+   * accepted for deeper checks; anything not supplied is reported as `skipped`
+   * instead of failing, so a valid key alone returns `success: true`.
    */
   const templateId = req.nextUrl.searchParams.get("templateId")?.trim() || "";
   const templateName =
@@ -81,6 +82,15 @@ export async function GET(req: NextRequest) {
   const adminId = req.nextUrl.searchParams.get("adminId")?.trim() || "";
   const requestedSenderUserId =
     req.nextUrl.searchParams.get("senderUserId")?.trim() || "";
+  const requestedSenderPhoneNumber =
+    req.nextUrl.searchParams.get("senderPhoneNumber")?.trim() || "";
+  if (requestedSenderUserId && requestedSenderPhoneNumber) {
+    return failure(
+      "request",
+      400,
+      "Provide senderUserId or senderPhoneNumber, not both",
+    );
+  }
   if (templateId && templateName) {
     return failure(
       "request",
@@ -109,26 +119,69 @@ export async function GET(req: NextRequest) {
 
   await connectDB();
 
+  const keyOwner = await Admin.findById(String(authResult.apiKey.adminId))
+    .select("isSuperAdmin")
+    .lean();
+  const senderPhoneNumber =
+    requestedSenderPhoneNumber ||
+    (requestedSenderUserId && !Types.ObjectId.isValid(requestedSenderUserId)
+      ? requestedSenderUserId
+      : "");
+  let resolvedSenderUserId = Types.ObjectId.isValid(requestedSenderUserId)
+    ? requestedSenderUserId
+    : "";
+  if (senderPhoneNumber) {
+    const normalizedSenderPhone = normalizeIndianMobile(senderPhoneNumber);
+    if (!normalizedSenderPhone) {
+      return failure(
+        "sender",
+        400,
+        "senderPhoneNumber must be a valid Indian mobile number",
+      );
+    }
+
+    const senderQuery: Record<string, unknown> = {
+      mobile: normalizedSenderPhone,
+    };
+    if (!keyOwner?.isSuperAdmin) {
+      senderQuery.$or = [
+        { createdByAdminId: String(authResult.apiKey.adminId) },
+        { createdByAdminId: null },
+      ];
+    }
+    const senderAccount = await User.findOne(senderQuery)
+      .select("_id")
+      .lean();
+    if (!senderAccount) {
+      return failure(
+        "sender",
+        404,
+        "No registered sender chat account was found for this phone number in the API key's workspace.",
+      );
+    }
+    resolvedSenderUserId = String(senderAccount._id);
+  }
+
+  if (
+    authResult.apiKey.senderUserId &&
+    resolvedSenderUserId &&
+    String(authResult.apiKey.senderUserId) !== resolvedSenderUserId
+  ) {
+    return failure(
+      "sender",
+      403,
+      "The supplied sender must match the sender bound to this API key",
+    );
+  }
   const senderId = String(
-    authResult.apiKey.senderUserId || requestedSenderUserId,
+    authResult.apiKey.senderUserId || resolvedSenderUserId,
   );
   if (senderId) {
     if (!Types.ObjectId.isValid(senderId)) {
       return failure(
         "sender",
         400,
-        "senderUserId must be a chat-account ID, or bind a sender to this API key in Admin > API Keys.",
-      );
-    }
-    if (
-      authResult.apiKey.senderUserId &&
-      requestedSenderUserId &&
-      String(authResult.apiKey.senderUserId) !== requestedSenderUserId
-    ) {
-      return failure(
-        "sender",
-        403,
-        "senderUserId must match the sender bound to this API key",
+        "Provide senderPhoneNumber or a chat-account ID in senderUserId, or bind a sender to this API key.",
       );
     }
 
@@ -144,10 +197,6 @@ export async function GET(req: NextRequest) {
   }
 
   if (adminId || templateId || templateName) {
-    const keyOwner = await Admin.findById(String(authResult.apiKey.adminId))
-      .select("isSuperAdmin")
-      .lean();
-
     if (adminId) {
       if (
         !keyOwner?.isSuperAdmin &&
