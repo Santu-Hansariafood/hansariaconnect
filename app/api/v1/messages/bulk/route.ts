@@ -561,22 +561,24 @@ export async function POST(req: NextRequest) {
       return response;
     }
 
-    rateLimit = await consumeApiRateLimit(
-      String(authResult.apiKey._id),
-      preparedMessages.length,
-      false,
-    );
-    if (!rateLimit.allowed) {
-      const response = NextResponse.json(
-        {
-          success: false,
-          error: "API rate limit exceeded",
-          retryAfter: rateLimit.retryAfter,
-        },
-        { status: 429 },
+    if (preparedMessages.length > 0) {
+      rateLimit = await consumeApiRateLimit(
+        String(authResult.apiKey._id),
+        preparedMessages.length,
+        false,
       );
-      applyApiRateLimitHeaders(response.headers, rateLimit);
-      return response;
+      if (!rateLimit.allowed) {
+        const response = NextResponse.json(
+          {
+            success: false,
+            error: "API rate limit exceeded",
+            retryAfter: rateLimit.retryAfter,
+          },
+          { status: 429 },
+        );
+        applyApiRateLimitHeaders(response.headers, rateLimit);
+        return response;
+      }
     }
 
     const jobId = new Types.ObjectId();
