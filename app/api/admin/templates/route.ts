@@ -6,6 +6,10 @@ import Admin from "@/models/admin/Admin";
 import { Types } from "mongoose";
 import { normalizeTemplateTranslations } from "@/lib/templateTranslations";
 import { templateActionButtonsSchema } from "@/lib/templateActionButtons";
+import {
+  serializeTemplateContentBlocks,
+  templateContentBlocksSchema,
+} from "@/lib/templateContentBlocks";
 
 export async function GET(req: NextRequest) {
   const auth = await requireAdmin(req);
@@ -37,9 +41,32 @@ export async function POST(req: NextRequest) {
   if ("error" in auth) return NextResponse.json({ error: auth.error }, { status: auth.status });
   const body = await req.json();
   const name = String(body?.name || "").trim();
-  const templateBody = String(body?.body || "").trim();
-  const subject = String(body?.subject ?? body?.header ?? "").trim();
-  const footer = String(body?.footer || "").trim();
+  const parsedContentBlocks =
+    body?.contentBlocks === undefined
+      ? undefined
+      : templateContentBlocksSchema.safeParse(body.contentBlocks);
+  if (parsedContentBlocks && !parsedContentBlocks.success) {
+    return NextResponse.json(
+      {
+        error:
+          parsedContentBlocks.error.issues[0]?.message ||
+          "Invalid template content blocks",
+      },
+      { status: 400 },
+    );
+  }
+  const contentBlocks =
+    parsedContentBlocks?.success ? parsedContentBlocks.data : undefined;
+  const renderedBlocks = contentBlocks
+    ? serializeTemplateContentBlocks(contentBlocks)
+    : undefined;
+  const templateBody = renderedBlocks
+    ? renderedBlocks.body
+    : String(body?.body || "").trim();
+  const subject = contentBlocks
+    ? ""
+    : String(body?.subject ?? body?.header ?? "").trim();
+  const footer = contentBlocks ? "" : String(body?.footer || "").trim();
   const defaultLanguage = String(body?.defaultLanguage || "en").trim().toLowerCase();
   const folder = String(body?.folder || "General").trim();
   const translations =
@@ -47,8 +74,10 @@ export async function POST(req: NextRequest) {
     !Array.isArray(body.translations)
       ? body.translations as Record<string, unknown>
       : {};
-  const parsedButtons = templateActionButtonsSchema.safeParse(body?.buttons ?? []);
-  if (!parsedButtons.success) {
+  const parsedButtons = contentBlocks
+    ? undefined
+    : templateActionButtonsSchema.safeParse(body?.buttons ?? []);
+  if (parsedButtons && !parsedButtons.success) {
     return NextResponse.json(
       { error: parsedButtons.error.issues[0]?.message || "Invalid action buttons" },
       { status: 400 },
@@ -112,7 +141,12 @@ export async function POST(req: NextRequest) {
     defaultLanguage,
     folder,
     translations: normalizedTranslations,
-    buttons: parsedButtons.data,
+    buttons: renderedBlocks
+      ? renderedBlocks.buttons
+      : parsedButtons?.success
+        ? parsedButtons.data
+        : [],
+    contentBlocks: contentBlocks || [],
   });
   return NextResponse.json({
     template: { ...template.toObject(), subject: template.subject || "" },

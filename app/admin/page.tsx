@@ -11,7 +11,14 @@ import type {
   AdminUserPermissions,
 } from "@/components/admin/AdminUsersPanel";
 import { ACCOUNT_TEMPLATE_HEADERS } from "@/components/admin/adminConstants";
+import AdminWorkspaceNavigation, {
+  type AdminWorkspaceTab,
+} from "@/components/admin/AdminWorkspaceNavigation";
 import type { TemplateActionButton } from "@/lib/templateActionButtons";
+import {
+  legacyTemplateToContentBlocks,
+  type TemplateContentBlock,
+} from "@/lib/templateContentBlocks";
 import { ensurePushSubscription } from "@/lib/pushClient";
 
 const AdminApplicationConnectionGuide = dynamic(
@@ -68,6 +75,7 @@ type AdminTemplateRow = {
   folder?: string;
   translations?: Record<string, string>;
   buttons?: TemplateActionButton[];
+  contentBlocks?: TemplateContentBlock[];
   ownerUserId?: string;
 };
 
@@ -117,22 +125,12 @@ export default function AdminDashboard() {
         ? Notification.permission
         : "unsupported",
     );
-  const [activeTab, setActiveTab] = useState<
-    | "users"
-    | "admins"
-    | "api-keys"
-    | "chat-test"
-    | "accounts"
-    | "templates"
-    | "profile"
-  >("users");
+  const [activeTab, setActiveTab] = useState<AdminWorkspaceTab>("users");
   const [templates, setTemplates] = useState<AdminTemplateRow[]>([]);
   const [ownerAdminId, setOwnerAdminId] = useState("");
   const [templateName, setTemplateName] = useState("");
-  const [templateBody, setTemplateBody] = useState("");
-  const [templateHeader, setTemplateHeader] = useState("");
-  const [templateButtons, setTemplateButtons] = useState<
-    TemplateActionButton[]
+  const [templateContentBlocks, setTemplateContentBlocks] = useState<
+    TemplateContentBlock[]
   >([]);
   const [templateDefaultLanguage, setTemplateDefaultLanguage] = useState("en");
   const [templateFolder, setTemplateFolder] = useState("General");
@@ -143,11 +141,8 @@ export default function AdminDashboard() {
   const [editingTemplate, setEditingTemplate] =
     useState<AdminTemplateRow | null>(null);
   const [editingTemplateName, setEditingTemplateName] = useState("");
-  const [editingTemplateBody, setEditingTemplateBody] = useState("");
-  const [editingTemplateHeader, setEditingTemplateHeader] = useState("");
-  const [editingTemplateButtons, setEditingTemplateButtons] = useState<
-    TemplateActionButton[]
-  >([]);
+  const [editingTemplateContentBlocks, setEditingTemplateContentBlocks] =
+    useState<TemplateContentBlock[]>([]);
   const [editingTemplateDefaultLanguage, setEditingTemplateDefaultLanguage] =
     useState("en");
   const [editingTemplateFolder, setEditingTemplateFolder] = useState("");
@@ -391,9 +386,7 @@ export default function AdminDashboard() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: templateName,
-          body: templateBody,
-          subject: templateHeader,
-          buttons: templateButtons,
+          contentBlocks: templateContentBlocks,
           defaultLanguage: templateDefaultLanguage,
           folder: templateFolder,
           translations: templateTranslations,
@@ -404,12 +397,12 @@ export default function AdminDashboard() {
       if (!res.ok) throw new Error(data?.error || "Failed to create template");
       setTemplates((previous) => [data.template, ...previous]);
       setTemplateName("");
-      setTemplateBody("");
-      setTemplateHeader("");
-      setTemplateButtons([]);
+      setTemplateContentBlocks([]);
       setTemplateTranslations({});
-    } catch (error: any) {
-      setError(error?.message || "Failed to create template");
+    } catch (error: unknown) {
+      setError(
+        error instanceof Error ? error.message : "Failed to create template",
+      );
     } finally {
       setSaving(null);
     }
@@ -445,9 +438,7 @@ export default function AdminDashboard() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: editingTemplateName,
-          body: editingTemplateBody,
-          subject: editingTemplateHeader,
-          buttons: editingTemplateButtons,
+          contentBlocks: editingTemplateContentBlocks,
           defaultLanguage: editingTemplateDefaultLanguage,
           folder: editingTemplateFolder,
           translations: editingTemplateTranslations,
@@ -1048,7 +1039,7 @@ export default function AdminDashboard() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl px-4 py-5 sm:px-6 sm:py-8">
+      <main className="mx-auto max-w-7xl px-3 py-4 pb-[calc(2rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-8">
         {initialLoading ? (
           <div
             className="space-y-5"
@@ -1225,139 +1216,11 @@ export default function AdminDashboard() {
               </div>
             )}
 
-            <nav
-              aria-label={
-                isPlatformAdmin
-                  ? "Super Admin sections"
-                  : "Admin workspace sections"
-              }
-              className="mb-6 flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between dark:border-slate-700 dark:bg-slate-900"
-            >
-              {isPlatformAdmin ? (
-                <div>
-                  <p className="mb-2 px-1 text-[10px] font-bold uppercase tracking-[0.16em] text-indigo-700 dark:text-indigo-300">
-                    Platform controls
-                  </p>
-                  <div className="flex gap-1 overflow-x-auto">
-                    <button
-                      onClick={() => setActiveTab("users")}
-                      aria-current={activeTab === "users" ? "page" : undefined}
-                      className={`shrink-0 rounded-xl px-4 py-2.5 text-sm font-semibold transition-all duration-200 ${
-                        activeTab === "users"
-                          ? "bg-indigo-700 text-white shadow-md shadow-indigo-900/15"
-                          : "text-slate-600 hover:bg-indigo-50 hover:text-indigo-800 dark:text-slate-400 dark:hover:bg-indigo-900/30 dark:hover:text-indigo-200"
-                      }`}
-                    >
-                      User directory
-                    </button>
-                    <button
-                      onClick={() => setActiveTab("admins")}
-                      aria-current={activeTab === "admins" ? "page" : undefined}
-                      className={`shrink-0 rounded-xl px-4 py-2.5 text-sm font-semibold transition-all duration-200 ${
-                        activeTab === "admins"
-                          ? "bg-indigo-700 text-white shadow-md shadow-indigo-900/15"
-                          : "text-slate-600 hover:bg-indigo-50 hover:text-indigo-800 dark:text-slate-400 dark:hover:bg-indigo-900/30 dark:hover:text-indigo-200"
-                      }`}
-                    >
-                      Admin access
-                    </button>
-                    <button
-                      onClick={() => setActiveTab("templates")}
-                      aria-current={
-                        activeTab === "templates" ? "page" : undefined
-                      }
-                      className={`shrink-0 rounded-xl px-4 py-2.5 text-sm font-semibold transition-all duration-200 ${
-                        activeTab === "templates"
-                          ? "bg-indigo-700 text-white shadow-md shadow-indigo-900/15"
-                          : "text-slate-600 hover:bg-indigo-50 hover:text-indigo-800 dark:text-slate-400 dark:hover:bg-indigo-900/30 dark:hover:text-indigo-200"
-                      }`}
-                    >
-                      My templates
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div>
-                  <p className="mb-2 px-1 text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-800 dark:text-emerald-300">
-                    Workspace tools
-                  </p>
-                  <div className="flex gap-1 overflow-x-auto">
-                    <button
-                      onClick={() => setActiveTab("accounts")}
-                      aria-current={
-                        activeTab === "accounts" ? "page" : undefined
-                      }
-                      className={`shrink-0 rounded-xl px-4 py-2.5 text-sm font-semibold transition-all duration-200 ${activeTab === "accounts" ? "bg-emerald-700 text-white shadow-md shadow-emerald-900/15" : "text-slate-600 hover:bg-emerald-50 hover:text-emerald-800 dark:text-slate-400 dark:hover:bg-emerald-900/30 dark:hover:text-emerald-200"}`}
-                    >
-                      Accounts
-                    </button>
-                    <button
-                      onClick={() => setActiveTab("templates")}
-                      aria-current={
-                        activeTab === "templates" ? "page" : undefined
-                      }
-                      className={`shrink-0 rounded-xl px-4 py-2.5 text-sm font-semibold transition-all duration-200 ${activeTab === "templates" ? "bg-emerald-700 text-white shadow-md shadow-emerald-900/15" : "text-slate-600 hover:bg-emerald-50 hover:text-emerald-800 dark:text-slate-400 dark:hover:bg-emerald-900/30 dark:hover:text-emerald-200"}`}
-                    >
-                      Templates
-                    </button>
-                    <button
-                      onClick={() => setActiveTab("profile")}
-                      aria-current={
-                        activeTab === "profile" ? "page" : undefined
-                      }
-                      className={`shrink-0 rounded-xl px-4 py-2.5 text-sm font-semibold transition-all duration-200 ${activeTab === "profile" ? "bg-emerald-700 text-white shadow-md shadow-emerald-900/15" : "text-slate-600 hover:bg-emerald-50 hover:text-emerald-800 dark:text-slate-400 dark:hover:bg-emerald-900/30 dark:hover:text-emerald-200"}`}
-                    >
-                      Profile
-                    </button>
-                  </div>
-                </div>
-              )}
-              <div
-                className={`border-t pt-3 sm:border-l sm:border-t-0 sm:pl-4 sm:pt-0 ${
-                  isPlatformAdmin
-                    ? "border-indigo-100 dark:border-slate-700"
-                    : "border-emerald-100 dark:border-slate-700"
-                }`}
-              >
-                <p
-                  className={`mb-2 px-1 text-[10px] font-bold uppercase tracking-[0.16em] ${
-                    isPlatformAdmin
-                      ? "text-indigo-700 dark:text-indigo-300"
-                      : "text-emerald-800 dark:text-emerald-300"
-                  }`}
-                >
-                  {isPlatformAdmin ? "Personal integrations" : "Integrations"}
-                </p>
-                <button
-                  onClick={() => setActiveTab("api-keys")}
-                  aria-current={activeTab === "api-keys" ? "page" : undefined}
-                  className={`shrink-0 rounded-xl px-4 py-2.5 text-sm font-semibold transition-all duration-200 ${
-                    activeTab === "api-keys"
-                      ? `${
-                          isPlatformAdmin ? "bg-indigo-700" : "bg-emerald-700"
-                        } text-white shadow-md`
-                      : isPlatformAdmin
-                        ? "text-slate-600 hover:bg-indigo-50 hover:text-indigo-800 dark:text-slate-400 dark:hover:bg-indigo-900/30 dark:hover:text-indigo-200"
-                        : "text-slate-600 hover:bg-emerald-50 hover:text-emerald-800 dark:text-slate-400 dark:hover:bg-emerald-900/30 dark:hover:text-emerald-200"
-                  }`}
-                >
-                  API Keys
-                </button>
-                <button
-                  onClick={() => setActiveTab("chat-test")}
-                  aria-current={activeTab === "chat-test" ? "page" : undefined}
-                  className={`ml-1 shrink-0 rounded-xl px-4 py-2.5 text-sm font-semibold transition-all duration-200 ${
-                    activeTab === "chat-test"
-                      ? `${isPlatformAdmin ? "bg-indigo-700" : "bg-emerald-700"} text-white shadow-md`
-                      : isPlatformAdmin
-                        ? "text-slate-600 hover:bg-indigo-50 hover:text-indigo-800 dark:text-slate-400 dark:hover:bg-indigo-900/30 dark:hover:text-indigo-200"
-                        : "text-slate-600 hover:bg-emerald-50 hover:text-emerald-800 dark:text-slate-400 dark:hover:bg-emerald-900/30 dark:hover:text-emerald-200"
-                  }`}
-                >
-                  Messages
-                </button>
-              </div>
-            </nav>
+            <AdminWorkspaceNavigation
+              activeTab={activeTab}
+              isPlatformAdmin={isPlatformAdmin}
+              onTabChange={setActiveTab}
+            />
 
             {showBulkUsers && (
               <BulkAccountsModal
@@ -1419,31 +1282,25 @@ export default function AdminDashboard() {
                 templates={templates}
                 templateName={templateName}
                 setTemplateName={setTemplateName}
-                templateBody={templateBody}
-                setTemplateBody={setTemplateBody}
-                templateHeader={templateHeader}
-                setTemplateHeader={setTemplateHeader}
-                templateButtons={templateButtons}
-                setTemplateButtons={setTemplateButtons}
+                templateContentBlocks={templateContentBlocks}
+                setTemplateContentBlocks={setTemplateContentBlocks}
                 editingTemplateId={editingTemplate?._id || null}
                 editingTemplateName={editingTemplateName}
                 setEditingTemplateName={setEditingTemplateName}
-                editingTemplateBody={editingTemplateBody}
-                setEditingTemplateBody={setEditingTemplateBody}
-                editingTemplateHeader={editingTemplateHeader}
-                setEditingTemplateHeader={setEditingTemplateHeader}
-                editingTemplateButtons={editingTemplateButtons}
-                setEditingTemplateButtons={setEditingTemplateButtons}
+                editingTemplateContentBlocks={editingTemplateContentBlocks}
+                setEditingTemplateContentBlocks={
+                  setEditingTemplateContentBlocks
+                }
                 isSaving={saving === "template"}
                 onCreate={createTemplate}
                 onEdit={(template) => {
                   setEditingTemplate(template);
                   setEditingTemplateName(template.name);
-                  setEditingTemplateBody(template.body);
-                  setEditingTemplateHeader(
-                    template.subject || template.header || "",
+                  setEditingTemplateContentBlocks(
+                    template.contentBlocks?.length
+                      ? template.contentBlocks
+                      : legacyTemplateToContentBlocks(template),
                   );
-                  setEditingTemplateButtons(template.buttons || []);
                   setEditingTemplateDefaultLanguage(
                     template.defaultLanguage || "en",
                   );

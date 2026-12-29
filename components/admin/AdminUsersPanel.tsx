@@ -59,7 +59,7 @@ export default function AdminUsersPanel({
 }: AdminUsersPanelProps) {
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-lg font-semibold text-gray-800 dark:text-slate-100">
             Platform user directory
@@ -68,40 +68,44 @@ export default function AdminUsersPanel({
             {pagination.total} total users across the platform, 100 per page
           </p>
         </div>
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <button
-            onClick={onRegisterSingleAccount}
-            className="rounded-xl border border-blue-600 px-4 py-2 text-blue-700 hover:bg-blue-50 dark:text-blue-300 dark:hover:bg-blue-900/30"
-          >
-            Register single account
-          </button>
-          <button
-            onClick={onRegisterAccounts}
-            className="rounded-xl bg-blue-600 px-4 py-2 text-white hover:bg-blue-700"
-          >
-            Register multiple accounts
-          </button>
-          <button
-            onClick={() => onPageChange(pagination.page - 1)}
-            disabled={pagination.page <= 1 || refreshing}
-            className="rounded-lg border border-gray-200 px-3 py-2 text-gray-700 disabled:opacity-40 dark:border-slate-700 dark:text-slate-200"
-          >
-            Previous
-          </button>
-          <span className="text-sm text-gray-600 dark:text-slate-400">
-            Page {pagination.page} of {pagination.totalPages}
-          </span>
-          <button
-            onClick={() => onPageChange(pagination.page + 1)}
-            disabled={pagination.page >= pagination.totalPages || refreshing}
-            className="rounded-lg border border-gray-200 px-3 py-2 text-gray-700 disabled:opacity-40 dark:border-slate-700 dark:text-slate-200"
-          >
-            Next
-          </button>
+        <div className="grid gap-3 sm:flex sm:flex-wrap sm:items-center sm:justify-end">
+          <div className="grid gap-2 sm:flex">
+            <button
+              onClick={onRegisterSingleAccount}
+              className="min-h-11 rounded-xl border border-blue-600 px-4 py-2 text-sm text-blue-700 hover:bg-blue-50 dark:text-blue-300 dark:hover:bg-blue-900/30"
+            >
+              Register single account
+            </button>
+            <button
+              onClick={onRegisterAccounts}
+              className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 text-sm text-white hover:bg-blue-700"
+            >
+              Register multiple accounts
+            </button>
+          </div>
+          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+            <button
+              onClick={() => onPageChange(pagination.page - 1)}
+              disabled={pagination.page <= 1 || refreshing}
+              className="min-h-11 rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-700 disabled:opacity-40 dark:border-slate-700 dark:text-slate-200"
+            >
+              Previous
+            </button>
+            <span className="whitespace-nowrap text-center text-sm text-gray-600 dark:text-slate-400">
+              Page {pagination.page} of {pagination.totalPages}
+            </span>
+            <button
+              onClick={() => onPageChange(pagination.page + 1)}
+              disabled={pagination.page >= pagination.totalPages || refreshing}
+              className="min-h-11 rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-700 disabled:opacity-40 dark:border-slate-700 dark:text-slate-200"
+            >
+              Next
+            </button>
+          </div>
         </div>
       </div>
-      <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900">
-        <div className="grid grid-cols-12 gap-3 bg-gray-50 px-4 py-3 text-sm font-medium text-gray-600 dark:bg-slate-800 dark:text-slate-400">
+      <div className="space-y-2 sm:space-y-0 sm:overflow-hidden sm:rounded-2xl sm:border sm:border-gray-200 sm:bg-white sm:shadow-sm dark:sm:border-slate-700 dark:sm:bg-slate-900">
+        <div className="hidden grid-cols-12 gap-3 bg-gray-50 px-4 py-3 text-sm font-medium text-gray-600 sm:grid dark:bg-slate-800 dark:text-slate-400">
           <div className="col-span-3">User</div>
           <div className="col-span-2 text-center">Contacts</div>
           <div className="col-span-2 text-center">Groups</div>
@@ -151,58 +155,82 @@ function UserRow({
   const [attachments, setAttachments] = useState(user.permissions.attachments);
 
   return (
-    <div className="grid grid-cols-12 items-center gap-3 border-t border-gray-100 px-4 py-3 dark:border-slate-800">
-      <div className="col-span-3">
+    <div className="grid grid-cols-2 items-center gap-x-3 gap-y-4 rounded-2xl border border-gray-200 bg-white px-4 py-4 shadow-sm sm:grid-cols-12 sm:gap-3 sm:rounded-none sm:border-0 sm:border-t sm:py-3 sm:shadow-none dark:border-slate-700 dark:bg-slate-900 sm:dark:border-slate-800">
+      <div className="col-span-2 min-w-0 sm:col-span-3">
         <button
           onClick={onView}
-          className="text-left font-medium text-emerald-700 hover:underline dark:text-emerald-300"
+          className="max-w-full truncate text-left font-medium text-emerald-700 hover:underline dark:text-emerald-300"
         >
           {user.name || user.mobile}
         </button>
         <div className="text-xs text-gray-500 dark:text-slate-400">{user.mobile}</div>
       </div>
-      <div className="col-span-2 flex justify-center">
-        <input
-          aria-label={`Contacts permission for ${user.name || user.mobile}`}
-          type="checkbox"
-          checked={contacts}
-          onChange={(event) => setContacts(event.target.checked)}
-        />
-      </div>
-      <div className="col-span-2 flex justify-center">
-        <input
-          aria-label={`Groups permission for ${user.name || user.mobile}`}
-          type="checkbox"
-          checked={groups}
-          onChange={(event) => setGroups(event.target.checked)}
-        />
-      </div>
-      <div className="col-span-2 flex justify-center">
-        <input
-          aria-label={`Status permission for ${user.name || user.mobile}`}
-          type="checkbox"
-          checked={status}
-          onChange={(event) => setStatus(event.target.checked)}
-        />
-      </div>
-      <div className="col-span-2 flex justify-center">
-        <input
-          aria-label={`Attachments permission for ${user.name || user.mobile}`}
-          type="checkbox"
-          checked={attachments}
-          onChange={(event) => setAttachments(event.target.checked)}
-        />
-      </div>
-      <div className="col-span-1 flex justify-center">
+      <PermissionToggle
+        label="Contacts"
+        user={user}
+        checked={contacts}
+        onChange={setContacts}
+        className="sm:col-span-2"
+      />
+      <PermissionToggle
+        label="Groups"
+        user={user}
+        checked={groups}
+        onChange={setGroups}
+        className="sm:col-span-2"
+      />
+      <PermissionToggle
+        label="Status"
+        user={user}
+        checked={status}
+        onChange={setStatus}
+        className="sm:col-span-2"
+      />
+      <PermissionToggle
+        label="Attachments"
+        user={user}
+        checked={attachments}
+        onChange={setAttachments}
+        className="sm:col-span-2"
+      />
+      <div className="col-span-2 sm:col-span-1">
         <button
           onClick={() => onSave({ contacts, groups, status, attachments })}
           disabled={saving}
-          className="rounded-lg bg-emerald-600 px-3 py-1 text-sm text-white hover:bg-emerald-700 disabled:opacity-60"
+          className="min-h-11 w-full rounded-lg bg-emerald-600 px-3 py-2 text-sm text-white hover:bg-emerald-700 disabled:opacity-60 sm:min-h-0 sm:py-1"
         >
-          {saving ? "..." : "Save"}
+          {saving ? "Saving..." : "Save"}
         </button>
       </div>
     </div>
+  );
+}
+
+function PermissionToggle({
+  label,
+  user,
+  checked,
+  onChange,
+  className,
+}: {
+  label: string;
+  user: AdminDirectoryUser;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  className: string;
+}) {
+  return (
+    <label
+      className={`flex min-h-11 items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 text-xs font-medium text-slate-700 sm:min-h-0 sm:justify-center sm:bg-transparent sm:p-0 sm:text-sm dark:bg-slate-800 sm:dark:bg-transparent dark:text-slate-300 ${className}`}
+    >
+      <span className="sm:hidden">{label}</span>
+      <input
+        aria-label={`${label} permission for ${user.name || user.mobile}`}
+        type="checkbox"
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+    </label>
   );
 }
 

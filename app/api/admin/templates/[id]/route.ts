@@ -4,6 +4,10 @@ import { requireAdmin } from "@/lib/adminAuth";
 import AdminTemplate from "@/models/admin/AdminTemplate";
 import { Types } from "mongoose";
 import { templateActionButtonsSchema } from "@/lib/templateActionButtons";
+import {
+  serializeTemplateContentBlocks,
+  templateContentBlocksSchema,
+} from "@/lib/templateContentBlocks";
 
 async function getOwnedTemplate(req: NextRequest, id: string) {
   const auth = await requireAdmin(req);
@@ -24,14 +28,43 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const result = await getOwnedTemplate(req, (await params).id);
   if ("error" in result) return result.error;
   const body = await req.json();
+  const parsedContentBlocks =
+    body?.contentBlocks === undefined
+      ? undefined
+      : templateContentBlocksSchema.safeParse(body.contentBlocks);
+  if (parsedContentBlocks && !parsedContentBlocks.success) {
+    return NextResponse.json(
+      {
+        error:
+          parsedContentBlocks.error.issues[0]?.message ||
+          "Invalid template content blocks",
+      },
+      { status: 400 },
+    );
+  }
+  const contentBlocks =
+    parsedContentBlocks?.success ? parsedContentBlocks.data : undefined;
+  const renderedBlocks = contentBlocks
+    ? serializeTemplateContentBlocks(contentBlocks)
+    : undefined;
   const name = body?.name === undefined ? result.template.name : String(body.name).trim();
-  const templateBody = body?.body === undefined ? result.template.body : String(body.body).trim();
-  const subject = body?.subject === undefined
+  const templateBody = renderedBlocks
+    ? renderedBlocks.body
+    : body?.body === undefined
+      ? result.template.body
+      : String(body.body).trim();
+  const subject = contentBlocks
+    ? ""
+    : body?.subject === undefined
     ? body?.header === undefined
       ? result.template.subject || result.template.header || ""
       : String(body.header).trim()
     : String(body.subject).trim();
-  const footer = body?.footer === undefined ? result.template.footer || "" : String(body.footer).trim();
+  const footer = contentBlocks
+    ? ""
+    : body?.footer === undefined
+      ? result.template.footer || ""
+      : String(body.footer).trim();
   const defaultLanguage =
     body?.defaultLanguage === undefined
       ? result.template.defaultLanguage || "en"
@@ -41,7 +74,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     : String(body.folder).trim();
   const translations = body?.translations;
   const parsedButtons =
-    body?.buttons === undefined
+    contentBlocks || body?.buttons === undefined
       ? undefined
       : templateActionButtonsSchema.safeParse(body.buttons);
   if (parsedButtons && !parsedButtons.success) {
@@ -106,8 +139,21 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (normalizedTranslations !== undefined) {
     result.template.translations = normalizedTranslations;
   }
-  if (parsedButtons?.success) {
+  if (renderedBlocks) {
+    result.template.buttons = renderedBlocks.buttons;
+  } else if (parsedButtons?.success) {
     result.template.buttons = parsedButtons.data;
+  }
+  if (contentBlocks) {
+    result.template.contentBlocks = contentBlocks;
+  } else if (
+    body?.body !== undefined ||
+    body?.subject !== undefined ||
+    body?.header !== undefined ||
+    body?.footer !== undefined ||
+    body?.buttons !== undefined
+  ) {
+    result.template.contentBlocks = [];
   }
   await result.template.save();
   return NextResponse.json({

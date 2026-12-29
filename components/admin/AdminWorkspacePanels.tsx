@@ -3,8 +3,12 @@
 import { useState, type FormEvent, type SetStateAction } from "react";
 import { getTemplateVariableNames } from "@/lib/messageTemplates";
 import type { TemplateActionButton } from "@/lib/templateActionButtons";
+import {
+  serializeTemplateContentBlocks,
+  type TemplateContentBlock,
+} from "@/lib/templateContentBlocks";
 import { adminFieldClass } from "@/components/admin/adminConstants";
-import TemplateActionButtonsEditor from "@/components/admin/TemplateActionButtonsEditor";
+import TemplateContentBlocksEditor from "@/components/admin/TemplateContentBlocksEditor";
 import TemplateApiIntegrationExample from "@/components/admin/TemplateApiIntegrationExample";
 import WhatsAppTemplateBuilder from "@/components/admin/application-connection/WhatsAppTemplateBuilder";
 
@@ -20,6 +24,7 @@ export interface AdminMessageTemplate {
   folder?: string;
   translations?: Record<string, string>;
   buttons?: TemplateActionButton[];
+  contentBlocks?: TemplateContentBlock[];
   ownerUserId?: string;
 }
 
@@ -66,22 +71,16 @@ interface AdminTemplatesPanelProps {
   templates: AdminMessageTemplate[];
   templateName: string;
   setTemplateName: (value: SetStateAction<string>) => void;
-  templateBody: string;
-  setTemplateBody: (value: SetStateAction<string>) => void;
-  templateHeader: string;
-  setTemplateHeader: (value: SetStateAction<string>) => void;
-  templateButtons: TemplateActionButton[];
-  setTemplateButtons: (value: SetStateAction<TemplateActionButton[]>) => void;
+  templateContentBlocks: TemplateContentBlock[];
+  setTemplateContentBlocks: (
+    value: SetStateAction<TemplateContentBlock[]>,
+  ) => void;
   editingTemplateId: string | null;
   editingTemplateName: string;
   setEditingTemplateName: (value: SetStateAction<string>) => void;
-  editingTemplateBody: string;
-  setEditingTemplateBody: (value: SetStateAction<string>) => void;
-  editingTemplateHeader: string;
-  setEditingTemplateHeader: (value: SetStateAction<string>) => void;
-  editingTemplateButtons: TemplateActionButton[];
-  setEditingTemplateButtons: (
-    value: SetStateAction<TemplateActionButton[]>,
+  editingTemplateContentBlocks: TemplateContentBlock[];
+  setEditingTemplateContentBlocks: (
+    value: SetStateAction<TemplateContentBlock[]>,
   ) => void;
   folder: string;
   setFolder: (value: SetStateAction<string>) => void;
@@ -117,21 +116,13 @@ export function AdminTemplatesPanel({
   templates,
   templateName,
   setTemplateName,
-  templateBody,
-  setTemplateBody,
-  templateHeader,
-  setTemplateHeader,
-  templateButtons,
-  setTemplateButtons,
+  templateContentBlocks,
+  setTemplateContentBlocks,
   editingTemplateId,
   editingTemplateName,
   setEditingTemplateName,
-  editingTemplateBody,
-  setEditingTemplateBody,
-  editingTemplateHeader,
-  setEditingTemplateHeader,
-  editingTemplateButtons,
-  setEditingTemplateButtons,
+  editingTemplateContentBlocks,
+  setEditingTemplateContentBlocks,
   folder,
   setFolder,
   defaultLanguage,
@@ -155,7 +146,7 @@ export function AdminTemplatesPanel({
   onDelete,
 }: AdminTemplatesPanelProps) {
   const templateVariableNames = getTemplateVariableNames(
-    [templateHeader, templateBody].filter(Boolean).join("\n"),
+    serializeTemplateContentBlocks(templateContentBlocks).body,
   );
   const [selectedFolder, setSelectedFolder] = useState("All folders");
   const folders = Array.from(
@@ -172,7 +163,7 @@ export function AdminTemplatesPanel({
     <div className="grid gap-6 lg:grid-cols-[0.9fr_1.1fr]">
       <form
         onSubmit={onCreate}
-        className={`rounded-2xl border bg-white p-6 shadow-sm dark:bg-slate-900 ${
+        className={`rounded-2xl border bg-white p-4 shadow-sm sm:p-6 dark:bg-slate-900 ${
           isPlatformAdmin ? "border-indigo-200 dark:border-indigo-800" : "border-gray-200 dark:border-slate-700"
         }`}
       >
@@ -248,39 +239,15 @@ export function AdminTemplatesPanel({
           placeholder="en"
           required
         />
-        <label className="mt-3 block text-sm font-medium text-slate-700">
-          Body
-          <textarea
-            value={templateBody}
-            onChange={(event) => setTemplateBody(event.target.value)}
-            placeholder="Hello {{name}}, your update is ready."
-            rows={6}
-            maxLength={2000}
-            className={`mt-1 ${adminFieldClass}`}
-            required
-          />
-        </label>
-        <label className="mt-3 block text-sm font-medium text-slate-700">
-          Subject (optional)
-          <textarea
-            value={templateHeader}
-            onChange={(event) => setTemplateHeader(event.target.value)}
-            placeholder="Add an email-style subject (optional)"
-            rows={2}
-            maxLength={2000}
-            className={`mt-1 ${adminFieldClass}`}
-          />
-        </label>
-        <TemplateActionButtonsEditor
-          value={templateButtons}
-          onChange={setTemplateButtons}
-          idPrefix="create-template"
+        <TemplateContentBlocksEditor
+          value={templateContentBlocks}
+          onChange={setTemplateContentBlocks}
         />
         <div className="mt-4 space-y-3 rounded-xl border border-slate-200 p-4 dark:border-slate-700">
           <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
             Translations (language codes such as hi, bn, fr)
           </p>
-          <div className="flex gap-2">
+          <div className="flex flex-col gap-2 sm:flex-row">
             <input
               value={newTranslationLanguage}
               onChange={(event) =>
@@ -300,7 +267,7 @@ export function AdminTemplatesPanel({
                   newTranslationLanguage,
                 ) || Object.hasOwn(translations, newTranslationLanguage)
               }
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium disabled:opacity-50 dark:border-slate-700"
+              className="min-h-11 rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium disabled:opacity-50 sm:min-h-0 dark:border-slate-700"
             >
               Add language
             </button>
@@ -362,7 +329,7 @@ export function AdminTemplatesPanel({
         <button
           type="submit"
           disabled={isSaving}
-          className={`mt-4 rounded-xl px-5 py-3 font-semibold text-white disabled:opacity-60 ${
+          className={`mt-4 min-h-11 w-full rounded-xl px-5 py-3 font-semibold text-white disabled:opacity-60 sm:w-auto ${
             isPlatformAdmin
               ? "bg-indigo-700 hover:bg-indigo-800"
               : "bg-emerald-700 hover:bg-emerald-800"
@@ -401,10 +368,10 @@ export function AdminTemplatesPanel({
           return (
             <div
               key={template._id}
-              className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900"
+              className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5 dark:border-slate-700 dark:bg-slate-900"
             >
-              <div className="flex items-center justify-between gap-3">
-                <div>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
                   <h3 className="font-semibold text-gray-800 dark:text-slate-100">
                     {template.name}
                   </h3>
@@ -473,35 +440,9 @@ export function AdminTemplatesPanel({
                     className={adminFieldClass}
                     required
                   />
-                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-200">
-                    Body
-                    <textarea
-                      value={editingTemplateBody}
-                      onChange={(event) =>
-                        setEditingTemplateBody(event.target.value)
-                      }
-                      maxLength={2000}
-                      rows={5}
-                      className={`mt-1 ${adminFieldClass}`}
-                      required
-                    />
-                  </label>
-                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-200">
-                    Subject (optional)
-                    <textarea
-                      value={editingTemplateHeader}
-                      onChange={(event) =>
-                        setEditingTemplateHeader(event.target.value)
-                      }
-                      maxLength={2000}
-                      rows={2}
-                      className={`mt-1 ${adminFieldClass}`}
-                    />
-                  </label>
-                  <TemplateActionButtonsEditor
-                    value={editingTemplateButtons}
-                    onChange={setEditingTemplateButtons}
-                    idPrefix={`edit-template-${template._id}`}
+                  <TemplateContentBlocksEditor
+                    value={editingTemplateContentBlocks}
+                    onChange={setEditingTemplateContentBlocks}
                   />
                   <div className="flex gap-2">
                     <input
@@ -697,7 +638,7 @@ export function AdminProfilePanel({
     <div className="space-y-6">
       <form
         onSubmit={onSave}
-        className="max-w-xl rounded-2xl border border-gray-200 bg-white p-6 shadow-sm dark:border-slate-700 dark:bg-slate-900"
+        className="max-w-xl rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6 dark:border-slate-700 dark:bg-slate-900"
       >
         <h2 className="text-lg font-semibold text-gray-800 dark:text-slate-100">Admin profile</h2>
         <p className="mt-1 text-sm text-gray-500 dark:text-slate-400">Signed in as {userId}</p>
@@ -797,7 +738,7 @@ export function AdminProfilePanel({
         <button
           type="submit"
           disabled={isSaving}
-          className="mt-5 rounded-xl bg-emerald-600 px-5 py-3 font-semibold text-white disabled:opacity-60"
+          className="mt-5 min-h-11 w-full rounded-xl bg-emerald-600 px-5 py-3 font-semibold text-white disabled:opacity-60 sm:w-auto"
         >
           {isSaving ? "Saving..." : "Save Profile"}
         </button>
