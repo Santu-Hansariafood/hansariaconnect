@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { Types } from "mongoose";
 import { z } from "zod";
@@ -73,6 +74,7 @@ const isHttpsUrl = (value: string) => {
 };
 
 export async function POST(req: NextRequest) {
+  const requestId = randomUUID();
   try {
     const authResult = await validateMessageApiKey(req, "sendMessage");
     if ("error" in authResult) {
@@ -646,11 +648,15 @@ export async function POST(req: NextRequest) {
         { status: 503 },
       );
     }
-    console.error("[api/v1/messages/bulk] Failed to send messages:", error);
+    console.error(
+      `[api/v1/messages/bulk] Failed to send messages (request ${requestId}):`,
+      error,
+    );
     return NextResponse.json(
       {
         success: false,
-        error: "Failed to send bulk messages",
+        error: `Failed to send bulk messages (reference: ${requestId})`,
+        requestId,
       },
       { status: 500 },
     );
