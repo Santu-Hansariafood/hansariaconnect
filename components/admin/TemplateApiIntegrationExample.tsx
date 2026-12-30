@@ -443,6 +443,38 @@ if ($response === false) {
 }
 echo $response;`,
 };
+const workspaceBroadcastSnippet = `// Call from your app server after saving a rate/status update.
+async function queueWorkspaceTemplate(variables) {
+const response = await fetch("${BULK_ENDPOINT}", {
+  method: "POST",
+  headers: {
+    Authorization: "Bearer " + process.env.HANSARIA_API_KEY,
+    "Content-Type": "application/json"
+  },
+  body: JSON.stringify({
+    templateId: ${jsonTemplateId},
+    recipientScope: "workspace",
+    variables
+  })
+});
+const result = await response.json();
+
+if (response.status === 429) {
+  const retryAfter = response.headers.get("Retry-After") || result.retryAfter || "60";
+  throw new Error("HFConnect rate limit reached; retry after " + retryAfter + " seconds");
+}
+if (!response.ok) {
+  throw new Error(result.error || "HFConnect could not queue the broadcast");
+}
+
+return {
+  queued: result.queued,
+  jobs: (result.jobs || []).map(({ jobId, statusUrl }) => ({ jobId, statusUrl }))
+};
+}
+
+const queued = await queueWorkspaceTemplate(${valuesJson});
+console.log("Queued:", queued.queued, "jobs:", queued.jobs);`;
 const visibleSnippet =
   mode === "single" ? snippets[language] : bulkSnippets[language];
 
@@ -662,6 +694,36 @@ console.log("Saved template ID:", result.template._id);`}</code>
               1,000 recipients.
             </p>
           )}
+          <div className="mt-3 rounded-lg border border-white/15 p-3">
+            <h5 className="font-semibold text-white">
+              Broadcast this template to opted-in workspace users
+            </h5>
+            <p className="mt-1 leading-5 text-slate-300">
+              For an update intended for this API key&apos;s workspace, use
+              this instead of loading contacts from your app and sending a
+              recipient list. Users must opt in under HansariaConnect Settings.
+              Store and poll every returned status URL; queued is not a
+              delivery receipt.
+            </p>
+            <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-black/30 p-3">
+              <code>{workspaceBroadcastSnippet}</code>
+            </pre>
+            <button
+              type="button"
+              onClick={() =>
+                copy(workspaceBroadcastSnippet, "Workspace broadcast example")
+              }
+              className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-emerald-400 px-3 py-1.5 font-semibold text-slate-950 hover:bg-emerald-300"
+            >
+              <Copy className="h-3.5 w-3.5" />
+              Copy workspace broadcast example
+            </button>
+            <p className="mt-2 leading-5 text-slate-400">
+              The default limit is 1,000 queued messages per API key per
+              minute. On HTTP 429, retry from a durable background job after
+              the indicated delay rather than sleeping inside a web request.
+            </p>
+          </div>
           <p className="mt-1 leading-5 text-slate-300">
             This sends an in-app chat message, not carrier SMS. Keep API keys
             in server-side environment variables and call the API from your
