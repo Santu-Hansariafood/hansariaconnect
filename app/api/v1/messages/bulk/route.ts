@@ -293,7 +293,7 @@ export async function POST(req: NextRequest) {
           name: parsedBody.data.templateName,
           ...templateScope,
         })
-          .select("name body subject header footer translations buttons")
+          .select("name body subject header footer translations buttons isApproved")
           .limit(keyOwner?.isSuperAdmin ? 2 : 1)
           .lean()
       : [];
@@ -314,7 +314,7 @@ export async function POST(req: NextRequest) {
               _id: parsedBody.data.templateId,
               ...templateScope,
             })
-              .select("name body subject header footer translations buttons")
+              .select("name body subject header footer translations buttons isApproved")
               .lean()
           : null
         : undefined;
@@ -330,6 +330,15 @@ export async function POST(req: NextRequest) {
             : "Template not found for this API key",
         },
         { status: 404 },
+      );
+    }
+    if (savedTemplate && !savedTemplate.isApproved) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `Template "${savedTemplate.name}" is not approved. Approve it in Admin > Templates before sending.`,
+        },
+        { status: 403 },
       );
     }
     const templateText = savedTemplate

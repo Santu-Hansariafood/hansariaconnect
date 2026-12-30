@@ -25,6 +25,7 @@ export interface AdminMessageTemplate {
   translations?: Record<string, string>;
   buttons?: TemplateActionButton[];
   contentBlocks?: TemplateContentBlock[];
+  isApproved?: boolean;
   ownerUserId?: string;
 }
 
@@ -105,6 +106,7 @@ interface AdminTemplatesPanelProps {
   onCancelEdit: () => void;
   onUpdate: (event: FormEvent<HTMLFormElement>) => void;
   onDelete: (id: string) => void;
+  onToggleApproval: (template: AdminMessageTemplate) => void;
 }
 
 export function AdminTemplatesPanel({
@@ -144,6 +146,7 @@ export function AdminTemplatesPanel({
   onCancelEdit,
   onUpdate,
   onDelete,
+  onToggleApproval,
 }: AdminTemplatesPanelProps) {
   const templateVariableNames = getTemplateVariableNames(
     serializeTemplateContentBlocks(templateContentBlocks).body,
@@ -378,6 +381,15 @@ export function AdminTemplatesPanel({
                   <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                     Folder: {template.folder || "General"}
                   </p>
+                  <span
+                    className={`mt-1 inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${
+                      template.isApproved
+                        ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300"
+                        : "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
+                    }`}
+                  >
+                    {template.isApproved ? "Approved" : "Not approved"}
+                  </span>
                   {isPlatformAdmin && template.ownerUserId && (
                     <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                       Owner: {template.ownerUserId}
@@ -385,6 +397,18 @@ export function AdminTemplatesPanel({
                   )}
                 </div>
                 <div className="flex gap-3">
+                  {!isEditing && (
+                    <button
+                      onClick={() => onToggleApproval(template)}
+                      className={`text-sm font-medium ${
+                        template.isApproved
+                          ? "text-amber-700 dark:text-amber-300"
+                          : "text-emerald-700 dark:text-emerald-300"
+                      }`}
+                    >
+                      {template.isApproved ? "Unapprove" : "Approve"}
+                    </button>
+                  )}
                   {!isEditing && (
                     <button
                       onClick={() => onEdit(template)}

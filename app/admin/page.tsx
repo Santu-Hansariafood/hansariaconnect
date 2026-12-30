@@ -76,6 +76,7 @@ type AdminTemplateRow = {
   translations?: Record<string, string>;
   buttons?: TemplateActionButton[];
   contentBlocks?: TemplateContentBlock[];
+  isApproved?: boolean;
   ownerUserId?: string;
 };
 
@@ -427,6 +428,32 @@ export default function AdminDashboard() {
       console.error("[AdminDashboard] Failed to delete template:", error);
       setError(
         error instanceof Error ? error.message : "Failed to delete template",
+      );
+    }
+  };
+
+  const toggleTemplateApproval = async (template: AdminTemplateRow) => {
+    setError("");
+    try {
+      const res = await fetch(`/api/admin/templates/${template._id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isApproved: !template.isApproved }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || "Failed to update template");
+      setTemplates((previous) =>
+        previous.map((item) =>
+          item._id === template._id ? { ...item, ...data.template } : item,
+        ),
+      );
+    } catch (error) {
+      console.error(
+        "[AdminDashboard] Failed to update template approval:",
+        error,
+      );
+      setError(
+        error instanceof Error ? error.message : "Failed to update template",
       );
     }
   };
@@ -1349,6 +1376,7 @@ export default function AdminDashboard() {
                 onCancelEdit={() => setEditingTemplate(null)}
                 onUpdate={updateTemplate}
                 onDelete={deleteTemplate}
+                onToggleApproval={toggleTemplateApproval}
                 folder={templateFolder}
                 setFolder={setTemplateFolder}
                 defaultLanguage={templateDefaultLanguage}

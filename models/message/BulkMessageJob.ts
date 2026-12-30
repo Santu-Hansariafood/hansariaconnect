@@ -66,5 +66,22 @@ const BulkMessageJobSchema = new Schema<IBulkMessageJob>(
 
 BulkMessageJobSchema.index({ status: 1, createdAt: 1 });
 
+/*
+ * Retention: bulk job records (status + per-recipient results) are removed
+ * automatically after a fixed window so the collection cannot grow without
+ * bound. The window is configurable through BULK_JOB_RETENTION_DAYS and
+ * defaults to 14 days. MongoDB's TTL monitor deletes each document roughly
+ * `expireAfterSeconds` after its createdAt. Chat messages are never touched.
+ */
+const parsedRetentionDays = Number(process.env.BULK_JOB_RETENTION_DAYS);
+const retentionDays =
+  Number.isFinite(parsedRetentionDays) && parsedRetentionDays > 0
+    ? parsedRetentionDays
+    : 14;
+BulkMessageJobSchema.index(
+  { createdAt: 1 },
+  { expireAfterSeconds: retentionDays * 24 * 60 * 60 },
+);
+
 export default mongoose.models.BulkMessageJob ||
   mongoose.model<IBulkMessageJob>("BulkMessageJob", BulkMessageJobSchema);

@@ -14,6 +14,7 @@ export interface IAdminTemplate extends Document {
   translations: Record<string, string>;
   buttons: TemplateActionButton[];
   contentBlocks: TemplateContentBlock[];
+  isApproved: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -76,6 +77,9 @@ const AdminTemplateSchema = new Schema<IAdminTemplate>(
       ],
       default: [],
     },
+    // Templates must be explicitly approved by the owning admin before the
+    // messaging API will send them. New templates start unapproved.
+    isApproved: { type: Boolean, default: false },
   },
   { timestamps: true },
 );

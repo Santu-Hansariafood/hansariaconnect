@@ -155,6 +155,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   ) {
     result.template.contentBlocks = [];
   }
+  if (body?.isApproved !== undefined) {
+    result.template.isApproved = Boolean(body.isApproved);
+  }
   await result.template.save();
   return NextResponse.json({
     template: {

@@ -261,7 +261,7 @@ export async function POST(req: NextRequest) {
         name: input.templateName,
         ...templateScope,
       })
-        .select("name body subject header footer translations buttons")
+        .select("name body subject header footer translations buttons isApproved")
         .limit(keyOwner?.isSuperAdmin ? 2 : 1)
         .lean();
       if (matchingTemplates.length > 1) {
@@ -281,6 +281,15 @@ export async function POST(req: NextRequest) {
             error: `No template named "${input.templateName}" in this workspace. Check the name in My templates, or pass templateId instead.`,
           },
           { status: 404 },
+        );
+      }
+      if (!savedTemplate.isApproved) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: `Template "${savedTemplate.name}" is not approved. Approve it in Admin > Templates before sending.`,
+          },
+          { status: 403 },
         );
       }
       templateText = getLocalizedTemplateText(
@@ -306,12 +315,21 @@ export async function POST(req: NextRequest) {
         _id: input.templateId,
         ...templateScope,
       })
-      .select("name body subject header footer translations buttons")
+        .select("name body subject header footer translations buttons isApproved")
         .lean();
       if (!savedTemplate) {
         return NextResponse.json(
           { success: false, error: "Template not found for this API key" },
           { status: 404 },
+        );
+      }
+      if (!savedTemplate.isApproved) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: `Template "${savedTemplate.name}" is not approved. Approve it in Admin > Templates before sending.`,
+          },
+          { status: 403 },
         );
       }
       templateText = getLocalizedTemplateText(

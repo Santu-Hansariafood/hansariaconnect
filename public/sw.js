@@ -415,11 +415,13 @@ self.addEventListener("push", (event) => {
       const silent = payload.silent === true;
       const shouldVibrate = !silent && payload.vibrate !== false;
 
+      // WhatsApp-style stacking: one notification per chat. The body always
+      // shows the latest message text; how many are waiting is reflected in
+      // the title (e.g. "Asha (3)").
+      const displayTitle = count > 1 ? `${title} (${count})` : title;
+
       const options = {
-        body:
-          messageId && count > 1
-            ? `${count} new messages`
-            : payload.body || "You have a new message",
+        body: payload.body || "You have a new message",
         icon,
         image,
         badge: toAbsoluteUrl("/favicon/android-chrome-192x192.png"),
@@ -439,7 +441,7 @@ self.addEventListener("push", (event) => {
         },
       };
 
-      await self.registration.showNotification(title, options);
+      await self.registration.showNotification(displayTitle, options);
     })(),
   );
 });

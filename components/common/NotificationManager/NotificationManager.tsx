@@ -80,6 +80,50 @@ const getMessagePreview = (payload: NotifyPayload): string => {
   }
 };
 
+/**
+ * How long to wait for the service worker's Web Push alert before the page
+ * surfaces the notification itself. The worker is the preferred path, so the
+ * page only steps in when nothing was rendered.
+ */
+const BACKGROUND_NOTIFICATION_GRACE_MS = 1200;
+
+/**
+ * True when the device already shows a notification for this chat (optionally
+ * for a specific message id). Used so the page never adds a second copy when
+ * the service worker already rendered the Web Push alert for the same message.
+ */
+const hasShownNotification = async (
+  tag: string,
+  messageId?: string,
+): Promise<boolean> => {
+  if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) {
+    return false;
+  }
+  try {
+    const registration = await navigator.serviceWorker.getRegistration();
+    if (!registration) return false;
+
+    const shown = await registration.getNotifications({ tag });
+    if (shown.length === 0) return false;
+    if (!messageId) return true;
+
+    return shown.some((notification) => {
+      const data = (notification.data || {}) as {
+        messageId?: string;
+        messageIds?: string[];
+      };
+      const ids = Array.isArray(data.messageIds)
+        ? data.messageIds
+        : data.messageId
+          ? [data.messageId]
+          : [];
+      return ids.includes(messageId);
+    });
+  } catch {
+    return false;
+  }
+};
+
 type NotificationManagerProps = {
   userId?: string | null;
 };
@@ -501,36 +545,58 @@ export default function NotificationManager({
       const pushWillDisplay =
         payload.pushDispatched === true && !payload.fallback;
 
-      if (!pushWillDisplay) {
-        void showNotification(
+      // Chat alerts show the sender's profile photo (direct) or the group
+      // photo (group); the other is the fallback.
+      const notificationIcon =
+        payload.kind === "group"
+          ? payload.chatAvatar || payload.fromAvatar
+          : payload.fromAvatar || payload.chatAvatar;
+
+      const showLocalNotification = () =>
+        showNotification(
           notificationTitle,
           notificationBody,
-          `${payload.kind}-${payload.chatId}`,
+          chatKey,
           buildUrlFromPayload(payload, isAdminSurface),
           appInForeground,
           isAdminSurface ? undefined : payload.mediaUrl,
           payload.messageId,
-          payload.fromAvatar || payload.chatAvatar,
+          notificationIcon,
         );
+
+      if (!pushWillDisplay) {
+        void showLocalNotification();
       }
 
       if (appInForeground) {
         void playRingtone(preferences.ringtone || "whatsapp");
 
         if (!isFocusedConversation) {
-          bumpUnread(`${payload.kind}-${payload.chatId}`);
+          bumpUnread(chatKey);
         }
         return;
       }
 
-      // The app is in the background. When push is dispatched the service
-      // worker shows the notification and rings, but it cannot update the
-      // PWA home-screen badge — so always bump the local unread counter and
-      // refresh the badge here.
-      if (!pushWillDisplay) {
+      /*
+       * The app is in the background. When push is dispatched the service
+       * worker is expected to show the notification and ring. As a safety net
+       * we re-check shortly after: if the device still shows nothing for this
+       * chat, the alert is surfaced here instead, so a notification is never
+       * silently lost (e.g. the push service accepts the message but the
+       * worker fails to render it). The shared tag + message id keep the two
+       * paths from creating duplicates.
+       */
+      if (pushWillDisplay) {
+        const pendingMessageId = payload.messageId;
+        window.setTimeout(async () => {
+          if (await hasShownNotification(chatKey, pendingMessageId)) return;
+          void showLocalNotification();
+          void playRingtone(preferences.ringtone || "whatsapp");
+        }, BACKGROUND_NOTIFICATION_GRACE_MS);
+      } else {
         void playRingtone(preferences.ringtone || "whatsapp");
       }
-      bumpUnread(`${payload.kind}-${payload.chatId}`);
+      bumpUnread(chatKey);
     };
   }, [
     adminUserId,

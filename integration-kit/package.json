@@ -1,0 +1,11 @@
+{
+  "name": "hansaria-integration-kit",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Copy-paste integration kit for connecting an app to HansariaConnect.",
+  "scripts": {
+    "test": "node --env-file=.env test-connection.js",
+    "example": "node --env-file=.env examples/node-example.js"
+  }
+}
