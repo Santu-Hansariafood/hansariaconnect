@@ -88,6 +88,7 @@ type ApiKeyRow = {
     sendMessage: boolean;
     readMessages: boolean;
     manageContacts: boolean;
+    manageTemplates: boolean;
   };
   sentCount: number;
   lastUsed?: string;
@@ -174,8 +175,11 @@ export default function AdminDashboard() {
   const [showCreateApiKey, setShowCreateApiKey] = useState(false);
   const [newApiKeyName, setNewApiKeyName] = useState("");
   const [newApiKeyExpiresDays, setNewApiKeyExpiresDays] = useState("");
-  const [newApiKeySenderUserId, setNewApiKeySenderUserId] = useState("");
+  const [newApiKeySenderPhoneNumber, setNewApiKeySenderPhoneNumber] =
+    useState("");
   const [newApiKeyIsPrimary, setNewApiKeyIsPrimary] = useState(false);
+  const [newApiKeyManageTemplates, setNewApiKeyManageTemplates] =
+    useState(false);
   const [apiKeyCreateError, setApiKeyCreateError] = useState("");
   const [newlyCreatedApiKey, setNewlyCreatedApiKey] = useState<string | null>(
     null,
@@ -504,8 +508,9 @@ export default function AdminDashboard() {
         body: JSON.stringify({
           name: newApiKeyName,
           adminId: ownerAdminId || undefined,
-          senderUserId: newApiKeySenderUserId.trim() || undefined,
+          senderPhoneNumber: newApiKeySenderPhoneNumber.trim() || undefined,
           isPrimary: newApiKeyIsPrimary,
+          manageTemplates: newApiKeyManageTemplates,
           expiresDays: newApiKeyExpiresDays
             ? parseInt(newApiKeyExpiresDays)
             : undefined,
@@ -535,8 +540,9 @@ export default function AdminDashboard() {
       setShowCreateApiKey(false);
       setNewApiKeyName("");
       setNewApiKeyExpiresDays("");
-      setNewApiKeySenderUserId("");
+      setNewApiKeySenderPhoneNumber("");
       setNewApiKeyIsPrimary(false);
+      setNewApiKeyManageTemplates(false);
       void refreshData();
     } catch (error) {
       console.error("[AdminDashboard] Failed to create API key:", error);
@@ -551,6 +557,7 @@ export default function AdminDashboard() {
 
   const openCreateApiKey = () => {
     setApiKeyCreateError("");
+    setNewApiKeyManageTemplates(false);
     setNewApiKeyIsPrimary(
       !apiKeys.some(
         (apiKey) => apiKey.adminId === effectiveKeyOwnerId && apiKey.isPrimary,
@@ -774,18 +781,23 @@ export default function AdminDashboard() {
       setError("API key not found. Refresh the page and try again.");
       return;
     }
-    const senderUserId = window.prompt(
-      "Enter the existing chat account ID to bind to this API key. Leave blank to remove the sender binding.",
-      apiKey.senderUserId || "",
+    const senderPhoneNumber = window.prompt(
+      "Enter the mobile number of a registered chat account to bind as sender. Leave blank to remove the sender binding.",
+      "",
     );
-    if (senderUserId === null) return;
+    if (senderPhoneNumber === null) return;
+    const senderValue = senderPhoneNumber.trim();
 
     setSaving(id);
     try {
       const res = await fetch(`/api/admin/api-keys/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ senderUserId }),
+        body: JSON.stringify(
+          senderValue
+            ? { senderPhoneNumber: senderValue }
+            : { senderUserId: "" },
+        ),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error || "Failed to update sender");
@@ -793,6 +805,33 @@ export default function AdminDashboard() {
     } catch (error) {
       setError(
         error instanceof Error ? error.message : "Failed to update sender",
+      );
+    } finally {
+      setSaving(null);
+    }
+  };
+
+  const handleToggleApiKeyTemplatePermission = async (
+    id: string,
+    manageTemplates: boolean,
+  ) => {
+    setSaving(id);
+    try {
+      const res = await fetch(`/api/admin/api-keys/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ manageTemplates: !manageTemplates }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || "Failed to update API key permissions");
+      }
+      await refreshData();
+    } catch (error) {
+      setError(
+        error instanceof Error
+          ? error.message
+          : "Failed to update API key permissions",
       );
     } finally {
       setSaving(null);
@@ -1730,12 +1769,34 @@ export default function AdminDashboard() {
                             </span>
                           </span>
                         </label>
+                        <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-indigo-200 bg-indigo-50 p-4">
+                          <input
+                            type="checkbox"
+                            checked={newApiKeyManageTemplates}
+                            onChange={(event) =>
+                              setNewApiKeyManageTemplates(
+                                event.target.checked,
+                              )
+                            }
+                            className="mt-0.5 h-4 w-4 accent-indigo-700"
+                          />
+                          <span>
+                            <span className="block text-sm font-semibold text-indigo-950">
+                              Allow template management
+                            </span>
+                            <span className="mt-1 block text-xs leading-5 text-indigo-800">
+                              Lets this key create and list templates through
+                              the HFConnect API. Keep disabled unless the
+                              integration needs it.
+                            </span>
+                          </span>
+                        </label>
                         <div>
                           <label
                             htmlFor="api-key-sender"
                             className="mb-1.5 block text-sm font-semibold text-slate-800"
                           >
-                            Sender chat account ID{" "}
+                            Sender mobile number{" "}
                             <span className="font-normal text-slate-500">
                               (optional)
                             </span>
@@ -1744,19 +1805,18 @@ export default function AdminDashboard() {
                             id="api-key-sender"
                             type="text"
                             className="w-full rounded-xl border border-slate-300 px-4 py-3 text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
-                            value={newApiKeySenderUserId}
+                            value={newApiKeySenderPhoneNumber}
                             onChange={(event) =>
-                              setNewApiKeySenderUserId(event.target.value)
+                              setNewApiKeySenderPhoneNumber(event.target.value)
                             }
-                            placeholder="Chat account ObjectId"
+                            placeholder="Registered Indian mobile number"
                           />
                           <p className="mt-1.5 text-xs leading-5 text-slate-500">
-                            Bind the key to an existing chat account for bulk
-                            sends. Regular registered accounts can be used
-                            without registering again; enter the chat account
-                            ID, not the admin ID or phone number. Leave blank
-                            when each single-send request supplies its own
-                            fromUserId.
+                            Bind the key once to a registered mobile number
+                            from this workspace. The API resolves it to the
+                            matching chat sender account, so your other app
+                            does not need to pass the sender each time. This
+                            must be an existing HansariaConnect account.
                           </p>
                         </div>
                         <div>
@@ -1905,6 +1965,12 @@ export default function AdminDashboard() {
                                   : "Never"}
                               </span>
                               <span>{apiKey.sentCount} messages sent</span>
+                              <span>
+                                Template API:{" "}
+                                {apiKey.permissions.manageTemplates
+                                  ? "Enabled"
+                                  : "Disabled"}
+                              </span>
                             </div>
                           </div>
                           <div className="flex shrink-0 gap-2">
@@ -1929,6 +1995,22 @@ export default function AdminDashboard() {
                               className="rounded-lg border border-emerald-200 px-3 py-2 text-sm font-semibold text-emerald-800 transition hover:bg-emerald-50 disabled:opacity-50"
                             >
                               Change sender
+                            </button>
+                            <button
+                              onClick={() =>
+                                handleToggleApiKeyTemplatePermission(
+                                  apiKey._id,
+                                  apiKey.permissions.manageTemplates,
+                                )
+                              }
+                              disabled={saving === apiKey._id}
+                              className="rounded-lg border border-indigo-200 px-3 py-2 text-sm font-semibold text-indigo-800 transition hover:bg-indigo-50 disabled:opacity-50"
+                            >
+                              {saving === apiKey._id
+                                ? "Updating..."
+                                : apiKey.permissions.manageTemplates
+                                  ? "Disable template API"
+                                  : "Enable template API"}
                             </button>
                             <button
                               onClick={() =>

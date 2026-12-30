@@ -13,6 +13,7 @@ export interface IApiKey extends Document {
     sendMessage: boolean;
     readMessages: boolean;
     manageContacts: boolean;
+    manageTemplates: boolean;
   };
   lastUsed?: Date;
   expiresAt?: Date;
@@ -35,6 +36,7 @@ const ApiKeySchema = new Schema<IApiKey>(
       sendMessage: { type: Boolean, default: true },
       readMessages: { type: Boolean, default: false },
       manageContacts: { type: Boolean, default: false },
+      manageTemplates: { type: Boolean, default: false },
     },
     lastUsed: { type: Date },
     expiresAt: { type: Date },

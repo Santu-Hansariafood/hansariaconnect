@@ -13,6 +13,7 @@ export interface IUserSessionRecord {
 
 export interface IUser extends Document {
   createdByAdminId?: string;
+  workspaceBroadcastsOptIn: boolean;
   preferredLanguage?: string;
   allowedTemplateActions?: TemplateActionType[];
   mobile: string;
@@ -35,6 +36,7 @@ export interface IUser extends Document {
 const UserSchema = new Schema<IUser>(
   {
     createdByAdminId: { type: String, index: true },
+    workspaceBroadcastsOptIn: { type: Boolean, default: false },
     preferredLanguage: {
       type: String,
       default: "en",

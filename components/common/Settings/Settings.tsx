@@ -116,6 +116,13 @@ const Settings = ({ user, theme, onThemeChange, onLogout }: any) => {
   const [actionPreferencesSaving, setActionPreferencesSaving] = useState(false);
   const [actionPreferencesError, setActionPreferencesError] = useState("");
   const [actionPreferencesSaved, setActionPreferencesSaved] = useState(false);
+  const [workspaceBroadcastsOptIn, setWorkspaceBroadcastsOptIn] =
+    useState(false);
+  const [broadcastPreferenceSaving, setBroadcastPreferenceSaving] =
+    useState(false);
+  const [broadcastPreferenceError, setBroadcastPreferenceError] = useState("");
+  const [broadcastPreferenceSaved, setBroadcastPreferenceSaved] =
+    useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -149,6 +156,9 @@ const Settings = ({ user, theme, onThemeChange, onLogout }: any) => {
         }
         if (mounted && Array.isArray(data?.allowedTemplateActions)) {
           setAllowedTemplateActions(data.allowedTemplateActions);
+        }
+        if (mounted && typeof data?.workspaceBroadcastsOptIn === "boolean") {
+          setWorkspaceBroadcastsOptIn(data.workspaceBroadcastsOptIn);
         }
       })
       .catch((error) => {
@@ -184,6 +194,35 @@ const Settings = ({ user, theme, onThemeChange, onLogout }: any) => {
       );
     } finally {
       setActionPreferencesSaving(false);
+    }
+  };
+
+  const saveWorkspaceBroadcastPreference = async (enabled: boolean) => {
+    setBroadcastPreferenceSaving(true);
+    setBroadcastPreferenceError("");
+    setBroadcastPreferenceSaved(false);
+    try {
+      const response = await fetch("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ workspaceBroadcastsOptIn: enabled }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data?.error || "Could not save broadcast preference");
+      }
+      setWorkspaceBroadcastsOptIn(Boolean(data.workspaceBroadcastsOptIn));
+      invalidateApiCache("/api/settings");
+      setBroadcastPreferenceSaved(true);
+    } catch (error) {
+      console.error("[Settings] Failed to save workspace update preference:", error);
+      setBroadcastPreferenceError(
+        error instanceof Error
+          ? error.message
+          : "Could not save broadcast preference",
+      );
+    } finally {
+      setBroadcastPreferenceSaving(false);
     }
   };
 
@@ -435,6 +474,43 @@ const Settings = ({ user, theme, onThemeChange, onLogout }: any) => {
           <p className="text-gray-600 dark:text-slate-400">
             Customize your HansariaConnect experience
           </p>
+        </motion.div>
+
+        <motion.div
+          {...fadeIn}
+          className="mt-6 rounded-2xl bg-white p-6 shadow-lg dark:bg-slate-900"
+        >
+          <label className="flex cursor-pointer items-start gap-3">
+            <input
+              type="checkbox"
+              checked={workspaceBroadcastsOptIn}
+              disabled={broadcastPreferenceSaving}
+              onChange={(event) =>
+                void saveWorkspaceBroadcastPreference(event.target.checked)
+              }
+              className="mt-1 h-4 w-4 accent-emerald-600"
+            />
+            <span>
+              <span className="block text-xl font-semibold text-gray-800 dark:text-slate-100">
+                Receive workspace updates
+              </span>
+              <span className="mt-1 block text-sm text-gray-600 dark:text-slate-400">
+                Allow your workspace admin to send you occasional in-app
+                updates. You can turn this off at any time. This does not opt
+                you into carrier SMS.
+              </span>
+            </span>
+          </label>
+          {broadcastPreferenceSaved && (
+            <p className="mt-3 text-sm text-emerald-700 dark:text-emerald-300" role="status">
+              Preference saved.
+            </p>
+          )}
+          {broadcastPreferenceError && (
+            <p className="mt-3 text-sm text-red-700 dark:text-red-300" role="alert">
+              {broadcastPreferenceError}
+            </p>
+          )}
         </motion.div>
 
         <motion.div {...fadeIn} className="bg-white rounded-2xl p-6 shadow-lg mt-6 dark:bg-slate-900">

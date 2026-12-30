@@ -35,6 +35,17 @@ const requestSchema = z.object({
   templateName: z.string().trim().min(1).max(100).optional(),
   template: z.string().max(2000).optional(),
   text: z.string().max(10000).optional(),
+  recipientScope: z.literal("workspace").optional(),
+  variables: z
+    .record(
+      z.string(),
+      z.union([z.string().max(10000), z.number(), z.boolean()]),
+    )
+    .optional()
+    .default({})
+    .refine((variables) => Object.keys(variables).length <= 100, {
+      message: "A maximum of 100 template variables is allowed",
+    }),
   recipients: z
     .array(
       z.object({
@@ -62,7 +73,23 @@ const requestSchema = z.object({
       }),
     )
     .min(1)
-    .max(MAX_RECIPIENTS),
+    .max(MAX_RECIPIENTS)
+    .optional(),
+}).superRefine((request, context) => {
+  if (!request.recipients && request.recipientScope !== "workspace") {
+    context.addIssue({
+      code: "custom",
+      message: "Provide recipients or set recipientScope to workspace",
+      path: ["recipients"],
+    });
+  }
+  if (request.recipients && request.recipientScope) {
+    context.addIssue({
+      code: "custom",
+      message: "Provide recipients or recipientScope, not both",
+      path: ["recipientScope"],
+    });
+  }
 });
 
 const isHttpsUrl = (value: string) => {
@@ -335,7 +362,37 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const recipients = parsedBody.data.recipients;
+    const recipientScope = parsedBody.data.recipientScope;
+    const workspaceId = requestedAdminId || String(authResult.apiKey.adminId);
+    const workspaceRecipients = recipientScope
+      ? await User.find({
+          createdByAdminId: workspaceId,
+          workspaceBroadcastsOptIn: true,
+        })
+        .select("_id mobile preferredLanguage")
+          .lean()
+      : [];
+    const recipients: NonNullable<
+      z.infer<typeof requestSchema>["recipients"]
+    > =
+      parsedBody.data.recipients ||
+      workspaceRecipients.map((user) => ({
+        toUserId: user.mobile,
+        language: user.preferredLanguage || "en",
+        variables: parsedBody.data.variables,
+      }));
+    if (recipientScope && !recipients.length) {
+      const response = NextResponse.json({
+        success: true,
+        recipientScope,
+        eligible: 0,
+        queued: 0,
+        skipped: 0,
+        message: "No opted-in users were found in this workspace.",
+      });
+      applyApiRateLimitHeaders(response.headers, rateLimit);
+      return response;
+    }
     const recipientTargets = recipients.map((recipient) => {
       const input = String(recipient.toUserId || recipient.userId || "").trim();
       if (Types.ObjectId.isValid(input)) {
@@ -583,19 +640,29 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const jobId = new Types.ObjectId();
-    const jobRecipients = [
-      ...preparedMessages.map((item) => ({
-        recipient: item.recipient,
-        toUserId: item.toUserId,
-        status: "pending" as const,
-        attempts: 0,
-      })),
-      ...skippedRecipients,
-    ];
-    const jobPayload = JSON.stringify(
-      [
-        ...preparedMessages.map((item) => ({
+    const preparedBatches: (typeof preparedMessages)[] = [];
+    for (let offset = 0; offset < preparedMessages.length; offset += MAX_RECIPIENTS) {
+      preparedBatches.push(
+        preparedMessages.slice(offset, offset + MAX_RECIPIENTS),
+      );
+    }
+    if (!preparedBatches.length) preparedBatches.push([]);
+
+    const jobs = [];
+    for (const [batchIndex, batch] of preparedBatches.entries()) {
+      const batchSkipped = batchIndex === 0 ? skippedRecipients : [];
+      const jobId = new Types.ObjectId();
+      const jobRecipients = [
+        ...batch.map((item) => ({
+          recipient: item.recipient,
+          toUserId: item.toUserId,
+          status: "pending" as const,
+          attempts: 0,
+        })),
+        ...batchSkipped,
+      ];
+      const jobPayload = JSON.stringify([
+        ...batch.map((item) => ({
           toUserId: item.toUserId,
           text: item.text,
           mediaUrl: item.mediaUrl,
@@ -604,7 +671,7 @@ export async function POST(req: NextRequest) {
           type: item.type,
           buttons: savedTemplate?.buttons || [],
         })),
-        ...skippedRecipients.map(() => ({
+        ...batchSkipped.map(() => ({
           toUserId: "",
           text: "",
           mediaUrl: "",
@@ -613,29 +680,41 @@ export async function POST(req: NextRequest) {
           type: "text" as const,
           buttons: [],
         })),
-      ],
-    );
-    const job = await BulkMessageJob.create({
-      _id: jobId,
-      apiKeyId: String(authResult.apiKey._id),
-      senderId,
-      templateName: savedTemplateName,
-      status: "queued",
-      payload: encryptBulkMessageJobPayload(String(jobId), jobPayload),
-      recipients: jobRecipients,
-    });
-
-    const response = NextResponse.json(
-      {
-        success: true,
-        queued: preparedMessages.length,
-        skipped: skippedRecipients.length,
-        jobId: String(job._id),
+      ]);
+      const job = await BulkMessageJob.create({
+        _id: jobId,
+        apiKeyId: String(authResult.apiKey._id),
+        senderId,
+        templateName: savedTemplateName,
         status: "queued",
+        payload: encryptBulkMessageJobPayload(String(jobId), jobPayload),
+        recipients: jobRecipients,
+      });
+      jobs.push({
+        jobId: String(job._id),
+        status: job.status,
+        queued: batch.length,
         statusUrl: new URL(
           `/api/v1/messages/bulk/${String(job._id)}`,
           req.nextUrl.origin,
         ).toString(),
+      });
+    }
+
+    const response = NextResponse.json(
+      {
+        success: true,
+        ...(recipientScope ? { recipientScope, eligible: preparedMessages.length } : {}),
+        queued: preparedMessages.length,
+        skipped: skippedRecipients.length,
+        jobs,
+        ...(jobs.length === 1
+          ? {
+              jobId: jobs[0].jobId,
+              statusUrl: jobs[0].statusUrl,
+            }
+          : {}),
+        status: "queued",
       },
       { status: 202 },
     );

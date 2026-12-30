@@ -28,6 +28,7 @@ type StoredSettings = {
   notifications?: NotificationSettings;
   preferredLanguage?: string;
   allowedTemplateActions?: TemplateActionType[];
+  workspaceBroadcastsOptIn?: boolean;
 };
 
 const settingsSchema = z.object({
@@ -42,6 +43,7 @@ const settingsSchema = z.object({
       message: "Action button preferences must be unique",
     })
     .optional(),
+  workspaceBroadcastsOptIn: z.boolean().optional(),
   theme: z
     .object({
       wallpaper: z.string().max(200).optional(),
@@ -74,7 +76,9 @@ export async function GET(req: NextRequest) {
 
     const profile = await Profile.findOne({ userId: session.id }).lean();
     const user = await User.findById(session.id)
-      .select("preferredLanguage allowedTemplateActions")
+      .select(
+        "preferredLanguage allowedTemplateActions workspaceBroadcastsOptIn",
+      )
       .lean();
     const allowedTemplateActions = user?.allowedTemplateActions || [
       "call",
@@ -99,6 +103,7 @@ export async function GET(req: NextRequest) {
         },
         preferredLanguage: user?.preferredLanguage || "en",
         allowedTemplateActions,
+        workspaceBroadcastsOptIn: user?.workspaceBroadcastsOptIn || false,
       });
     }
 
@@ -119,6 +124,7 @@ export async function GET(req: NextRequest) {
       },
       preferredLanguage: user?.preferredLanguage || "en",
       allowedTemplateActions,
+      workspaceBroadcastsOptIn: user?.workspaceBroadcastsOptIn || false,
     });
   } catch (error: unknown) {
     return apiError(error, "GET /api/settings");
@@ -141,6 +147,7 @@ export async function POST(req: NextRequest) {
       notifications,
       preferredLanguage,
       allowedTemplateActions,
+      workspaceBroadcastsOptIn,
     } = parsedBody.data;
 
     const updateData: StoredSettings = {};
@@ -166,16 +173,25 @@ export async function POST(req: NextRequest) {
         ...(notifications.mutedChats !== undefined && { mutedChats: notifications.mutedChats }),
       };
     }
-    if (preferredLanguage) {
-      await User.findByIdAndUpdate(session.id, {
-        $set: { preferredLanguage },
-      });
-    }
+    const userUpdate: Record<string, unknown> = {};
+    if (preferredLanguage) userUpdate.preferredLanguage = preferredLanguage;
     if (allowedTemplateActions) {
-      await User.findByIdAndUpdate(session.id, {
-        $set: { allowedTemplateActions },
-      });
+      userUpdate.allowedTemplateActions = allowedTemplateActions;
     }
+    if (workspaceBroadcastsOptIn !== undefined) {
+      userUpdate.workspaceBroadcastsOptIn = workspaceBroadcastsOptIn;
+    }
+    const updatedUser = Object.keys(userUpdate).length
+      ? await User.findByIdAndUpdate(
+          session.id,
+          { $set: userUpdate },
+          { new: true },
+        )
+          .select("preferredLanguage allowedTemplateActions workspaceBroadcastsOptIn")
+          .lean()
+      : await User.findById(session.id)
+          .select("preferredLanguage allowedTemplateActions workspaceBroadcastsOptIn")
+          .lean();
 
     const updated = Object.keys(updateData).length
       ? await Profile.findOneAndUpdate(
@@ -188,9 +204,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       theme: (updated as unknown as StoredSettings | null)?.theme,
       notifications: (updated as unknown as StoredSettings | null)?.notifications,
-      preferredLanguage: preferredLanguage || "en",
+      preferredLanguage: updatedUser?.preferredLanguage || "en",
       allowedTemplateActions:
-        allowedTemplateActions || ["call", "reply", "confirm"],
+        updatedUser?.allowedTemplateActions || ["call", "reply", "confirm"],
+      workspaceBroadcastsOptIn:
+        updatedUser?.workspaceBroadcastsOptIn || false,
     });
   } catch (error: unknown) {
     return apiError(error, "POST /api/settings");

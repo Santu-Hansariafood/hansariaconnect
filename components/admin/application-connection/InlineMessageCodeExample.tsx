@@ -10,6 +10,75 @@ type SendMode = "single" | "bulk";
 const LANGUAGES: CodeLanguage[] = ["curl", "JavaScript", "Python", "PHP"];
 const SEND_ENDPOINT = "https://hfconnect.in/api/v1/messages/send";
 const BULK_ENDPOINT = "https://hfconnect.in/api/v1/messages/bulk";
+const HTML_FORM_EXAMPLE = `<form id="hfconnect-form">
+  <label>
+    Message text (saved template optional)
+    <textarea name="text" required>Rate for {{commodity}}: {{rate}}</textarea>
+  </label>
+  <label>
+    Shared template values as JSON
+    <textarea name="variables">{"commodity":"MAIZE","rate":"2350"}</textarea>
+  </label>
+  <button type="submit">Queue messages</button>
+  <output id="hfconnect-result"></output>
+</form>
+<script>
+document.querySelector("#hfconnect-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const resultElement = document.querySelector("#hfconnect-result");
+
+  try {
+    const response = await fetch("/api/hfconnect/bulk", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        text: form.elements.text.value,
+        variables: JSON.parse(form.elements.variables.value || "{}")
+      })
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Could not queue messages");
+    resultElement.textContent =
+      "Queued " + result.queued + " opted-in workspace users in " +
+      (result.jobs || []).length + " job(s). " +
+      (result.jobs || []).map((job) => job.statusUrl).join(" ");
+  } catch (error) {
+    resultElement.textContent = error.message;
+  }
+});
+</script>`;
+const EXPRESS_BULK_HANDLER_EXAMPLE = `// Mount this on your app server, behind your app's authentication and CSRF protection.
+// Bind the sender to the API key in HFConnect Admin, and keep the key server-side.
+app.use(express.json({ limit: "32kb" }));
+
+app.post("/api/hfconnect/bulk", requireAuthenticatedUser, async (req, res, next) => {
+  try {
+    const { text, variables = {} } = req.body;
+    if (typeof text !== "string" || !text.trim()) {
+      return res.status(400).json({ error: "Message text is required" });
+    }
+    if (!variables || typeof variables !== "object" || Array.isArray(variables)) {
+      return res.status(400).json({ error: "Variables must be a JSON object" });
+    }
+    const response = await fetch("${BULK_ENDPOINT}", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + process.env.HFCONNECT_API_KEY,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        text,
+        recipientScope: "workspace",
+        variables
+      })
+    });
+    const result = await response.json();
+    return res.status(response.status).json(result);
+  } catch (error) {
+    return next(error);
+  }
+});`;
 
 const phpString = (value: string) =>
   `'${value.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
@@ -474,8 +543,40 @@ echo $body;`,
       <p className="mt-2 text-xs leading-5 text-slate-500 dark:text-slate-400">
         Keep the API key in your other app&apos;s server environment; never put
         it in browser code. Bulk sends are queued and return a job ID and status
-        URL.
+        URL. This inline mode does not require a saved template; the submitted
+        message text and variables are sent with the request.
       </p>
+      <details className="mt-4 rounded-xl border border-slate-200 p-4 dark:border-slate-700">
+        <summary className="cursor-pointer text-sm font-semibold text-slate-800 dark:text-slate-100">
+          HTML form and secure server endpoint example
+        </summary>
+        <p className="mt-2 text-xs leading-5 text-slate-600 dark:text-slate-400">
+          The HTML form sends to your own app server. That server calls HFConnect
+          with its secret key. Use authenticated access and your app&apos;s CSRF
+          protection on the server endpoint. Numbers must be registered
+          users who opted in to workspace updates. This sends in-app chat
+          messages, not carrier SMS. The API targets the workspace that owns
+          the key, not every workspace on the platform.
+        </p>
+        <h4 className="mt-3 text-xs font-semibold uppercase text-slate-600 dark:text-slate-300">
+          HTML form
+        </h4>
+        <pre className="mt-1 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-950 p-3 text-xs leading-5 text-slate-100">
+          <code>{HTML_FORM_EXAMPLE}</code>
+        </pre>
+        <h4 className="mt-3 text-xs font-semibold uppercase text-slate-600 dark:text-slate-300">
+          Your app&apos;s Express server route
+        </h4>
+        <pre className="mt-1 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-950 p-3 text-xs leading-5 text-slate-100">
+          <code>{EXPRESS_BULK_HANDLER_EXAMPLE}</code>
+        </pre>
+        <p className="mt-2 text-xs leading-5 text-slate-500 dark:text-slate-400">
+          Bind a registered sender mobile to the API key once in Admin → API
+          Keys. The server response includes queued counts and one or more job
+          status URLs; queued is not a delivery receipt. Recipients can opt in
+          or out from their HansariaConnect Settings.
+        </p>
+      </details>
     </section>
   );
 }

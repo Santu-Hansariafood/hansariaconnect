@@ -4,6 +4,7 @@ import { requireAdmin } from "@/lib/adminAuth";
 import ApiKey from "@/models/apiKey/ApiKey";
 import User from "@/models/user/User";
 import { Types } from "mongoose";
+import { normalizeIndianMobile } from "@/lib/auth/normalizeIndianMobile";
 
 export async function PATCH(
   req: NextRequest,
@@ -20,7 +21,13 @@ export async function PATCH(
 
     await connectDB();
     const body = await req.json();
-    const { isActive, isPrimary, senderUserId } = body;
+    const {
+      isActive,
+      isPrimary,
+      senderUserId,
+      senderPhoneNumber,
+      manageTemplates,
+    } = body;
     const resolved =
       context.params instanceof Promise ? await context.params : context.params;
 
@@ -66,7 +73,57 @@ export async function PATCH(
       apiKey.isPrimary = isPrimary;
     }
 
-    if (Object.prototype.hasOwnProperty.call(body, "senderUserId")) {
+    if (typeof manageTemplates === "boolean") {
+      apiKey.permissions.manageTemplates = manageTemplates;
+    } else if (
+      body.permissions &&
+      typeof body.permissions.manageTemplates === "boolean"
+    ) {
+      apiKey.permissions.manageTemplates = body.permissions.manageTemplates;
+    }
+
+    if (senderUserId && senderPhoneNumber) {
+      return NextResponse.json(
+        { error: "Provide senderUserId or senderPhoneNumber, not both" },
+        { status: 400 },
+      );
+    }
+
+    if (Object.prototype.hasOwnProperty.call(body, "senderPhoneNumber")) {
+      if (typeof senderPhoneNumber !== "string") {
+        return NextResponse.json(
+          { error: "Sender phone number must be a string" },
+          { status: 400 },
+        );
+      }
+
+      const mobile = normalizeIndianMobile(senderPhoneNumber);
+      if (!mobile) {
+        return NextResponse.json(
+          { error: "Enter a valid Indian sender mobile number" },
+          { status: 400 },
+        );
+      }
+
+      const senderQuery: Record<string, unknown> = { mobile };
+      if (!adminResult.admin.isSuperAdmin) {
+        senderQuery.$or = [
+          { createdByAdminId: apiKey.adminId },
+          { createdByAdminId: null },
+        ];
+      }
+      const sender = await User.findOne(senderQuery).select("_id").lean();
+      if (!sender) {
+        return NextResponse.json(
+          {
+            error:
+              "No registered sender chat account was found for this phone number in this workspace.",
+          },
+          { status: 404 },
+        );
+      }
+      apiKey.senderUserId = String(sender._id);
+    } else if (Object.prototype.hasOwnProperty.call(body, "senderUserId")) {
       if (typeof senderUserId !== "string") {
         return NextResponse.json(
           { error: "Sender chat account ID must be a string" },

@@ -471,11 +471,12 @@ const copy = async (value: string, label: string) => {
           <h4 className="font-semibold text-white">1. API connection settings</h4>
           <p className="mt-1 leading-5 text-slate-300">
             Copy these settings into your other app&apos;s server-side
-            environment file. Paste the send-enabled API key to include it;
+            environment file. Paste the API key to include it;
             this template&apos;s name and the single and bulk endpoints are
             filled in automatically. The key must belong to this
             template&apos;s workspace. This is an HTTPS API configuration,
-            not a database connection string.
+            not a database connection string. Enable template management for
+            this key if your other app needs to create templates.
           </p>
           <div className="mt-2 flex gap-2">
             <input
@@ -558,7 +559,43 @@ const copy = async (value: string, label: string) => {
         </div>
 
         <div className="border-t border-white/15 pt-4">
-          <h4 className="font-semibold text-white">2. Send a message</h4>
+          <h4 className="font-semibold text-white">
+            2. Create and save a template from your app
+          </h4>
+          <p className="mt-1 leading-5 text-slate-300">
+            Enable <strong>Template API</strong> for this key in Admin &gt; API
+            Keys. This request stores the template in this workspace and
+            returns its ID. Keep the key on your app&apos;s server; do not put
+            it in browser code.
+          </p>
+          <pre className="mt-2 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-black/30 p-3">
+            <code>{`const response = await fetch("https://hfconnect.in/api/v1/templates", {
+  method: "POST",
+  headers: {
+    Authorization: "Bearer " + process.env.HANSARIA_API_KEY,
+    "Content-Type": "application/json"
+  },
+  body: JSON.stringify({
+    adminId: ${jsonAdminId},
+    name: "Rate update",
+    defaultLanguage: "en",
+    body: "Rate update for {{commodity}} at {{location}}: {{rate}}"
+  })
+});
+const result = await response.json();
+if (!response.ok) throw new Error(result.error);
+console.log("Saved template ID:", result.template._id);`}</code>
+          </pre>
+          <p className="mt-2 leading-5 text-slate-300">
+            Then send using the returned <code>template._id</code> as{" "}
+            <code>templateId</code> with <code>/api/v1/messages/send</code> or{" "}
+            <code>/api/v1/messages/bulk</code>. Template creation does not send
+            a message by itself.
+          </p>
+        </div>
+
+        <div className="border-t border-white/15 pt-4">
+          <h4 className="font-semibold text-white">3. Send a message</h4>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             {(["single", "bulk"] as const).map((option) => (
               <button
