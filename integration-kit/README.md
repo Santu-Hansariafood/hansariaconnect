@@ -106,12 +106,33 @@ console.log(result.failed); // [{ to, error }] - nothing fails silently
 Use this for per-recipient results and immediate persistence. For very large
 batches, split into smaller chunks and retry only `result.failed`.
 
-> **Bulk job retention:** the server's own `POST /api/v1/messages/bulk` stores a
-> job record you poll via `GET /api/v1/messages/bulk/{jobId}`. Those job records
-> (status + per-recipient results) are **auto-deleted 14 days after creation**
-> on the server, so a status URL stops working after that window. The
-> `sendToMany` helper above avoids this entirely by writing each message
-> directly, with no job to poll.
+For carrier SMS, use `sendSmsToMany` with the mobile number from each
+recipient's app record:
+
+```js
+const contacts = await loadRecipientsFromYourApp();
+const result = await client.sendSmsToMany(
+  contacts.map((contact) => ({
+    to: contact.mobile,
+    language: contact.language || "en",
+    variables: { name: contact.name },
+  })),
+  { templateId: "YOUR_APPROVED_TEMPLATE_ID", adminId: "YOUR_WORKSPACE_ID" },
+);
+
+console.log(result.submitted, "submitted to Twilio");
+console.log(result.recipients); // per-recipient initial Twilio status or error
+```
+
+Carrier SMS bulk requests accept up to 50 registered recipients, submit
+directly to Twilio, and do not create an in-app bulk job. Twilio may initially
+report `queued`; that is a provider status, not a delivery receipt. Twilio
+charges may apply per SMS.
+
+> **In-app bulk job retention:** requests to `POST /api/v1/messages/bulk`
+> without `deliveryChannel: "sms"` create an in-app job that you poll through
+> `GET /api/v1/messages/bulk/{jobId}`. Those job records (status + per-recipient
+> results) are auto-deleted 14 days after creation.
 
 ---
 
@@ -208,6 +229,16 @@ Returns `201` with
 `{ success, message: { id, type: "sms", from, to, text, template, status, timestamp } }`
 where `id` is the Twilio SID and `status` is the Twilio delivery status.
 Returns `503` if the server's SMS channel is not configured.
+
+### `POST /api/v1/messages/bulk` with `deliveryChannel: "sms"`
+
+Submit an explicit list of up to 50 recipients for direct carrier SMS. Each
+recipient uses `toUserId` (a registered mobile number or account ID), optional
+`language`, and its own `variables` object. The request returns per-recipient
+Twilio SIDs and initial statuses synchronously; it does not create a bulk job.
+Do not pass `recipientScope`, `fromUserId`, or `fromPhoneNumber` for SMS.
+Without `deliveryChannel: "sms"`, this endpoint retains its in-app queued
+behavior.
 
 ---
 

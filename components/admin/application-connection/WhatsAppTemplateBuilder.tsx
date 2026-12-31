@@ -342,75 +342,52 @@ echo $body;`,
             "Duplicate mobile numbers found. Remove duplicates to avoid sending duplicate SMS.",
           );
         }
-        const smsResults: Array<{
-          recipient: string;
-          status?: string;
+        const response = await fetch("/api/v1/messages/bulk", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${smsApiKey.trim()}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            adminId: template.adminId,
+            templateId: template._id,
+            deliveryChannel: "sms",
+            recipients: validRecipients.map((toUserId) => ({
+              toUserId,
+              language: activeLanguage,
+              variables: values,
+            })),
+          }),
+        });
+        const result = (await response.json().catch(() => null)) as {
           error?: string;
-        }> = new Array(validRecipients.length);
-        let nextRecipientIndex = 0;
-        const sendSmsBatch = async () => {
-          while (nextRecipientIndex < validRecipients.length) {
-            const index = nextRecipientIndex;
-            nextRecipientIndex += 1;
-            const toUserId = validRecipients[index];
-            try {
-              const response = await fetch("/api/v1/messages/sms", {
-                method: "POST",
-                headers: {
-                  Authorization: `Bearer ${smsApiKey.trim()}`,
-                  "Content-Type": "application/json",
-                },
-                body: JSON.stringify({
-                  adminId: template.adminId,
-                  templateId: template._id,
-                  language: activeLanguage,
-                  toUserId,
-                  variables: values,
-                }),
-              });
-              const result = (await response.json().catch(() => null)) as {
-                error?: string;
-                message?: { status?: string };
-              } | null;
-              if (!response.ok) {
-                smsResults[index] = {
-                  recipient: toUserId,
-                  error:
-                    result?.error || `SMS request failed: ${response.status}`,
-                };
-              } else {
-                smsResults[index] = {
-                  recipient: toUserId,
-                  status: result?.message?.status || "unknown",
-                };
-              }
-            } catch (error: unknown) {
-              smsResults[index] = {
-                recipient: toUserId,
-                error:
-                  error instanceof Error ? error.message : "Network error",
-              };
-            }
-          }
-        };
-        await Promise.all(
-          Array.from(
-            { length: Math.min(3, validRecipients.length) },
-            () => sendSmsBatch(),
-          ),
-        );
-        const failed = smsResults.filter((item) => item.error);
-        const details = smsResults
-          .map((item) =>
-            item.error
-              ? `${item.recipient}: failed (${item.error})`
-              : `${item.recipient}: Twilio ${item.status}`,
-          )
-          .join("\n");
+          success?: boolean;
+          total?: number;
+          submitted?: number;
+          failed?: number;
+          skipped?: number;
+          recipients?: Array<{
+            recipient?: string;
+            status?: string;
+            error?: string;
+          }>;
+        } | null;
+        if (!response.ok) {
+          throw new Error(
+            result?.error || `SMS request failed: ${response.status}`,
+          );
+        }
+        const details =
+          result?.recipients
+            ?.map(
+              (item) =>
+                `${item.recipient || "Recipient"}: ${item.error || item.status || "unknown"}`,
+            )
+            .join("\n") || "";
         setSendResult({
-          ok: failed.length === 0,
-          kind: failed.length === 0 ? "sent" : "error",
-          text: `Twilio accepted ${validRecipients.length - failed.length} of ${validRecipients.length} SMS request(s). These are initial statuses, not final carrier delivery receipts. ${details}`,
+          ok: Boolean(result?.success),
+          kind: result?.success ? "sent" : "error",
+          text: `Twilio accepted ${result?.submitted || 0} of ${result?.total || validRecipients.length} SMS request(s); ${result?.failed || 0} failed, ${result?.skipped || 0} skipped. Initial provider statuses are not final carrier delivery receipts.\n${details}`,
         });
         return;
       }

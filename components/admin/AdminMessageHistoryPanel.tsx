@@ -380,7 +380,7 @@ export default function AdminMessageHistoryPanel({
             </p>
           )}
           <h4 className="mb-3 mt-7 text-base font-bold text-slate-900 dark:text-slate-100">
-            Bulk send jobs
+            In-app bulk send jobs
           </h4>
           {jobs.length > 0 ? (
             <div className="space-y-3">

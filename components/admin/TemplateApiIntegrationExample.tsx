@@ -6,7 +6,7 @@ import { getTemplateVariableNames } from "@/lib/messageTemplates";
 import { getLocalizedTemplateText } from "@/lib/templateTranslations";
 
 type CodeLanguage = "curl" | "JavaScript" | "Python" | "PHP";
-type SendMode = "single" | "bulk" | "sms";
+type SendMode = "single" | "bulk" | "sms" | "bulkSms";
 
 const LANGUAGES: CodeLanguage[] = ["curl", "JavaScript", "Python", "PHP"];
 const ENDPOINT = "https://hfconnect.in/api/v1/messages/send";
@@ -173,6 +173,51 @@ const createPostmanCollection = ({
       ],
     },
     {
+      name: "Send SMS to multiple numbers",
+      request: {
+        description:
+          "Submit up to 50 registered recipients for direct carrier SMS through Twilio. This returns per-recipient initial statuses and does not create an in-app bulk job.",
+        method: "POST",
+        header: [{ key: "Content-Type", value: "application/json" }],
+        body: {
+          mode: "raw",
+          raw: JSON.stringify(
+            {
+              adminId,
+              templateId,
+              deliveryChannel: "sms",
+              recipients: [
+                {
+                  toUserId: "REPLACE_WITH_REGISTERED_MOBILE_1",
+                  language: defaultLanguage || "en",
+                  variables: Object.fromEntries(
+                    variables.map((variable) => [
+                      variable,
+                      `YOUR_${variable.toUpperCase()}`,
+                    ]),
+                  ),
+                },
+                {
+                  toUserId: "REPLACE_WITH_REGISTERED_MOBILE_2",
+                  language: defaultLanguage || "en",
+                  variables: Object.fromEntries(
+                    variables.map((variable) => [
+                      variable,
+                      `YOUR_${variable.toUpperCase()}`,
+                    ]),
+                  ),
+                },
+              ],
+            },
+            null,
+            2,
+          ),
+          options: { raw: { language: "json" } },
+        },
+        url: "{{baseUrl}}/api/v1/messages/bulk",
+      },
+    },
+    {
       name: "Check bulk job status",
       request: {
         description:
@@ -272,7 +317,7 @@ export default function TemplateApiIntegrationExample({
 HANSARIA_SEND_ENDPOINT=${ENDPOINT}
 HANSARIA_BULK_ENDPOINT=${BULK_ENDPOINT}
 HANSARIA_SMS_ENDPOINT=${SMS_ENDPOINT}
-HANSARIA_API_URL=${mode === "single" ? ENDPOINT : mode === "bulk" ? BULK_ENDPOINT : SMS_ENDPOINT}
+HANSARIA_API_URL=${mode === "single" ? ENDPOINT : mode === "bulk" || mode === "bulkSms" ? BULK_ENDPOINT : SMS_ENDPOINT}
 HANSARIA_API_KEY=${envValue(apiKey || "YOUR_API_KEY")}
 ${senderUserId.trim() ? `HANSARIA_SENDER_USER_ID=${envValue(senderUserId.trim())}\n` : ""}HANSARIA_ADMIN_ID=${envValue(template.adminId)}
 HANSARIA_TEMPLATE_ID=${envValue(template._id)}
@@ -598,6 +643,144 @@ if ($response === false) {
 }
 echo $response;`,
 };
+const bulkSmsSnippets: Record<CodeLanguage, string> = {
+curl: `# Replace both mobile placeholders and each variable value.
+# Use a separate recipient entry for each triggering user (maximum 50).
+curl -X POST "${BULK_ENDPOINT}" \\
+-H "Authorization: Bearer $HANSARIA_API_KEY" \\
+-H "Content-Type: application/json" \\
+--data-raw '{
+  "adminId": ${JSON.stringify(template.adminId)},
+  "templateId": ${JSON.stringify(template._id)},
+  "deliveryChannel": "sms",
+  "recipients": [
+    {
+      "toUserId": "REPLACE_WITH_REGISTERED_MOBILE_1",
+      "language": ${JSON.stringify(template.defaultLanguage || "en")},
+      "variables": ${JSON.stringify(Object.fromEntries(variableNames.map((name) => [name, `YOUR_${name.toUpperCase()}`])), null, 8)}
+    },
+    {
+      "toUserId": "REPLACE_WITH_REGISTERED_MOBILE_2",
+      "language": ${JSON.stringify(template.defaultLanguage || "en")},
+      "variables": ${JSON.stringify(Object.fromEntries(variableNames.map((name) => [name, `YOUR_${name.toUpperCase()}`])), null, 8)}
+    }
+  ]
+}'`,
+JavaScript: `// Load only the users who should receive this notification.
+const contacts = await loadRecipientsFromYourApp();
+if (!contacts.length) throw new Error("No recipients found");
+if (contacts.length > 50) throw new Error("Bulk SMS supports up to 50 recipients");
+
+const recipients = contacts.map((contact) => {
+if (!contact.mobile) throw new Error("A recipient is missing a mobile number");
+return {
+  toUserId: contact.mobile,
+  language: contact.language || ${JSON.stringify(template.defaultLanguage || "en")},
+  variables: {
+${bulkJavaScriptVariables}
+  }
+};
+});
+
+const response = await fetch("${BULK_ENDPOINT}", {
+method: "POST",
+headers: {
+  Authorization: "Bearer " + process.env.HANSARIA_API_KEY,
+  "Content-Type": "application/json"
+},
+body: JSON.stringify({
+  adminId: ${jsonAdminId},
+  templateId: ${jsonTemplateId},
+  deliveryChannel: "sms",
+  recipients
+})
+});
+const result = await response.json();
+if (!response.ok) throw new Error(result.error || "Bulk SMS request failed");
+console.log("Submitted:", result.submitted, "Failed:", result.failed);
+console.log(result.recipients);`,
+Python: `import os
+import requests
+
+contacts = load_recipients_from_your_app()
+if not contacts:
+  raise ValueError("No recipients found")
+if len(contacts) > 50:
+  raise ValueError("Bulk SMS supports up to 50 recipients")
+
+recipients = []
+for contact in contacts:
+  mobile = contact.get("mobile")
+  if not mobile:
+      raise ValueError("A recipient is missing a mobile number")
+  recipients.append({
+      "toUserId": mobile,
+      "language": contact.get("language") or ${JSON.stringify(template.defaultLanguage || "en")},
+      "variables": {
+${bulkPythonVariables}
+      },
+  })
+
+response = requests.post(
+  "${BULK_ENDPOINT}",
+  headers={"Authorization": "Bearer " + os.environ["HANSARIA_API_KEY"]},
+  json={
+      "adminId": ${jsonAdminId},
+      "templateId": ${jsonTemplateId},
+      "deliveryChannel": "sms",
+      "recipients": recipients,
+  },
+  timeout=60,
+)
+response.raise_for_status()
+result = response.json()
+print("Submitted:", result["submitted"], "Failed:", result["failed"])
+print(result["recipients"])`,
+PHP: `<?php
+$contacts = loadRecipientsFromYourApp();
+if (!$contacts) {
+throw new RuntimeException("No recipients found");
+}
+if (count($contacts) > 50) {
+throw new RuntimeException("Bulk SMS supports up to 50 recipients");
+}
+
+$recipients = array_map(function ($contact) {
+if (empty($contact["mobile"])) {
+  throw new RuntimeException("A recipient is missing a mobile number");
+}
+return [
+  "toUserId" => $contact["mobile"],
+  "language" => $contact["language"] ?? ${phpString(template.defaultLanguage || "en")},
+  "variables" => (object)[
+${bulkPhpVariables}
+  ],
+];
+}, $contacts);
+
+$payload = [
+"adminId" => ${phpString(template.adminId)},
+"templateId" => ${phpString(template._id)},
+"deliveryChannel" => "sms",
+"recipients" => $recipients,
+];
+$ch = curl_init("${BULK_ENDPOINT}");
+curl_setopt_array($ch, [
+CURLOPT_POST => true,
+CURLOPT_HTTPHEADER => [
+  "Authorization: Bearer " . getenv("HANSARIA_API_KEY"),
+  "Content-Type: application/json"
+],
+CURLOPT_POSTFIELDS => json_encode($payload),
+CURLOPT_RETURNTRANSFER => true,
+CURLOPT_TIMEOUT => 60
+]);
+$response = curl_exec($ch);
+if ($response === false) {
+throw new RuntimeException(curl_error($ch));
+}
+echo $response;`,
+};
 const workspaceBroadcastSnippet = `// Call from your app server after saving a rate/status update.
 async function queueWorkspaceTemplate(variables) {
 const response = await fetch("${BULK_ENDPOINT}", {
@@ -635,7 +818,9 @@ const visibleSnippet =
     ? snippets[language]
     : mode === "bulk"
       ? bulkSnippets[language]
-      : smsSnippets[language];
+      : mode === "sms"
+        ? smsSnippets[language]
+        : bulkSmsSnippets[language];
 
 const sendSms = async (event: FormEvent<HTMLFormElement>) => {
   event.preventDefault();
@@ -773,7 +958,8 @@ const copy = async (value: string, label: string) => {
               Your app connects by sending HTTP requests to HansariaConnect
               (incoming integration). Download a Postman v2.1 collection with
               a connection test, a single in-app request, a single SMS request,
-              a multiple-number bulk request, and a bulk status check. Import the JSON in
+              an in-app bulk request, a bulk SMS request, and a bulk status
+              check. Import the JSON in
               Postman, then set the collection&apos;s <code>apiKey</code>{" "}
               variable. Replace the sample numbers with registered
               HansariaConnect mobile numbers. Bulk sends queue up to 1,000
@@ -832,7 +1018,7 @@ console.log("Saved template ID:", result.template._id);`}</code>
         <div className="border-t border-white/15 pt-4">
           <h4 className="font-semibold text-white">3. Send a message</h4>
           <div className="mt-2 flex flex-wrap items-center gap-2">
-            {(["single", "bulk", "sms"] as const).map((option) => (
+            {(["single", "bulk", "sms", "bulkSms"] as const).map((option) => (
               <button
                 key={option}
                 type="button"
@@ -848,7 +1034,9 @@ console.log("Saved template ID:", result.template._id);`}</code>
                   ? "One recipient (in-app)"
                   : option === "bulk"
                     ? "Bulk in-app (up to 1,000)"
-                    : "One recipient SMS"}
+                    : option === "sms"
+                      ? "One recipient SMS"
+                      : "Bulk SMS (up to 50)"}
               </button>
             ))}
             {LANGUAGES.map((option) => (
@@ -984,13 +1172,21 @@ console.log("Saved template ID:", result.template._id);`}</code>
               worker running to process the job. Each request accepts up to
               1,000 recipients.
             </p>
-          ) : (
+          ) : mode === "sms" ? (
             <p className="mt-2 leading-5 text-slate-300">
               Read the number dynamically from the triggering user&apos;s
               record (for example, <code>recipient.mobile</code> in
               JavaScript). It must belong to a registered account. This calls
               Twilio directly, not the in-app bulk queue; the initial Twilio
               status is not a final carrier delivery receipt.
+            </p>
+          ) : (
+            <p className="mt-2 leading-5 text-slate-300">
+              This request reads each mobile number from your app&apos;s
+              recipient records and submits each SMS directly to Twilio. Pass
+              <code>deliveryChannel: &quot;sms&quot;</code> with up to 50
+              registered recipients. The response includes each initial
+              provider status and no in-app job ID.
             </p>
           )}
           <div className="mt-3 rounded-lg border border-white/15 p-3">
@@ -1024,8 +1220,9 @@ console.log("Saved template ID:", result.template._id);`}</code>
             </p>
           </div>
           <p className="mt-1 leading-5 text-slate-300">
-            The one-recipient and bulk modes send in-app chat messages; the SMS
-            mode uses the server&apos;s Twilio channel. Keep API keys in
+            The in-app modes use the chat send paths; the SMS modes use the
+            server&apos;s Twilio channel. Bulk SMS submits up to 50 recipients
+            directly without creating a pending in-app job. Keep API keys in
             server-side environment variables when integrating with another
             app. Browser requests expose the key to users; CORS only controls
             which browser origins may read responses.

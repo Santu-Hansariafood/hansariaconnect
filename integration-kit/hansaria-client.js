@@ -172,6 +172,56 @@ export function createHansariaClient(options = {}) {
   }
 
   /**
+   * Submit carrier SMS to registered recipients without creating an in-app
+   * bulk job. The server returns each Twilio request's initial status.
+   * @param {Array<{to: string, variables?: object, language?: string}>} recipients
+   * @param {object} [defaults] Shared template and workspace fields
+   */
+  function sendSmsToMany(recipients, defaults = {}) {
+    if (!Array.isArray(recipients) || recipients.length === 0) {
+      throw new HansariaApiError(
+        "sendSmsToMany expects a non-empty array of recipients.",
+      );
+    }
+    if (recipients.length > 50) {
+      throw new HansariaApiError(
+        "sendSmsToMany supports at most 50 recipients per request.",
+      );
+    }
+    if (defaults.fromUserId || defaults.fromPhoneNumber) {
+      throw new HansariaApiError(
+        "Sender fields are not used for carrier SMS.",
+      );
+    }
+
+    const sharedVariables = defaults.variables || {};
+    const requestDefaults = { ...defaults };
+    delete requestDefaults.variables;
+    const mappedRecipients = recipients.map((recipient) => {
+      if (!recipient?.to) {
+        throw new HansariaApiError(
+          "Every SMS recipient needs a registered mobile number or account ID.",
+        );
+      }
+      const { to, variables, ...recipientFields } = recipient;
+      return {
+        ...recipientFields,
+        toUserId: String(to),
+        variables: { ...sharedVariables, ...(variables || {}) },
+      };
+    });
+
+    return request("/api/v1/messages/bulk", {
+      method: "POST",
+      body: {
+        ...requestDefaults,
+        deliveryChannel: "sms",
+        recipients: mappedRecipients,
+      },
+    });
+  }
+
+  /**
    * Send a real SMS to a registered user's mobile number through the server's
    * SMS channel. The recipient must be a registered HansariaConnect user.
    * @param {object} input
@@ -200,6 +250,7 @@ export function createHansariaClient(options = {}) {
     sendMessage,
     sendSms,
     sendToMany,
+    sendSmsToMany,
     request,
     config: { baseUrl: root, senderUserId },
   };

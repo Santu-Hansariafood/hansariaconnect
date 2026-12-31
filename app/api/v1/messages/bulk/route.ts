@@ -14,12 +14,18 @@ import { joinTemplateParts, renderMessageTemplate } from "@/lib/messageTemplates
 import { getLocalizedTemplateText } from "@/lib/templateTranslations";
 import { readJsonRequestBody } from "@/lib/apiRequestBody";
 import {
+  isSmsConfigured,
+  sendSmsMessage,
+} from "@/lib/sms";
+import {
   applyApiRateLimitHeaders,
   consumeApiRateLimit,
   RateLimitStoreUnavailableError,
 } from "@/lib/apiRateLimit";
 
 const MAX_RECIPIENTS = 1000;
+const MAX_SMS_RECIPIENTS = 50;
+const MAX_SMS_LENGTH = 1600;
 const messageTypes = ["image", "video", "voice", "pdf", "excel", "file"] as const;
 const senderPhoneSchema = z.union([
   z.string().trim().min(1).max(32),
@@ -35,6 +41,7 @@ const requestSchema = z.object({
   templateName: z.string().trim().min(1).max(100).optional(),
   template: z.string().max(2000).optional(),
   text: z.string().max(10000).optional(),
+  deliveryChannel: z.enum(["in-app", "sms"]).default("in-app"),
   recipientScope: z.literal("workspace").optional(),
   variables: z
     .record(
@@ -88,6 +95,23 @@ const requestSchema = z.object({
       code: "custom",
       message: "Provide recipients or recipientScope, not both",
       path: ["recipientScope"],
+    });
+  }
+  if (request.deliveryChannel === "sms" && request.recipientScope) {
+    context.addIssue({
+      code: "custom",
+      message: "SMS bulk sends require an explicit recipient list",
+      path: ["recipientScope"],
+    });
+  }
+  if (
+    request.deliveryChannel === "sms" &&
+    (request.fromUserId || request.fromPhoneNumber)
+  ) {
+    context.addIssue({
+      code: "custom",
+      message: "Sender fields are not used for SMS delivery",
+      path: ["fromUserId"],
     });
   }
 });
@@ -161,7 +185,35 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const requestedSenderUserId = parsedBody.data.fromUserId?.trim() || "";
+    const deliveryChannel = parsedBody.data.deliveryChannel;
+    const isSmsBulk = deliveryChannel === "sms";
+    if (
+      isSmsBulk &&
+      (parsedBody.data.recipients?.length || 0) > MAX_SMS_RECIPIENTS
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `Carrier SMS bulk sends are limited to ${MAX_SMS_RECIPIENTS} recipients per request.`,
+        },
+        { status: 400 },
+      );
+    }
+    if (isSmsBulk && !isSmsConfigured()) {
+      const response = NextResponse.json(
+        {
+          success: false,
+          error: "SMS is not configured on the server.",
+        },
+        { status: 503 },
+      );
+      applyApiRateLimitHeaders(response.headers, rateLimit);
+      return response;
+    }
+
+    const requestedSenderUserId = isSmsBulk
+      ? ""
+      : parsedBody.data.fromUserId?.trim() || "";
     const requestedSenderPhone =
       parsedBody.data.fromPhoneNumber ||
       (requestedSenderUserId &&
@@ -182,70 +234,74 @@ export async function POST(req: NextRequest) {
     const keyOwner = await Admin.findById(String(authResult.apiKey.adminId))
       .select("isSuperAdmin")
       .lean();
-    let requestedSenderId = Types.ObjectId.isValid(requestedSenderUserId)
-      ? requestedSenderUserId
-      : "";
-    if (requestedSenderPhone) {
-      const normalizedSenderPhone = normalizeIndianMobile(requestedSenderPhone);
-      if (!normalizedSenderPhone) {
-        return NextResponse.json(
-          {
-            success: false,
-            error: "fromPhoneNumber must be a valid Indian mobile number",
-          },
-          { status: 400 },
-        );
+    let senderId = "";
+    if (!isSmsBulk) {
+      let requestedSenderId = Types.ObjectId.isValid(requestedSenderUserId)
+        ? requestedSenderUserId
+        : "";
+      if (requestedSenderPhone) {
+        const normalizedSenderPhone =
+          normalizeIndianMobile(requestedSenderPhone);
+        if (!normalizedSenderPhone) {
+          return NextResponse.json(
+            {
+              success: false,
+              error: "fromPhoneNumber must be a valid Indian mobile number",
+            },
+            { status: 400 },
+          );
+        }
+
+        const senderQuery: Record<string, unknown> = {
+          mobile: normalizedSenderPhone,
+        };
+        if (!keyOwner?.isSuperAdmin) {
+          senderQuery.$or = [
+            { createdByAdminId: String(authResult.apiKey.adminId) },
+            { createdByAdminId: null },
+          ];
+        }
+        const senderAccount = await User.findOne(senderQuery)
+          .select("_id")
+          .lean();
+        if (!senderAccount) {
+          return NextResponse.json(
+            {
+              success: false,
+              error:
+                "No registered sender chat account was found for this phone number in the API key's workspace.",
+            },
+            { status: 404 },
+          );
+        }
+        requestedSenderId = String(senderAccount._id);
       }
 
-      const senderQuery: Record<string, unknown> = {
-        mobile: normalizedSenderPhone,
-      };
-      if (!keyOwner?.isSuperAdmin) {
-        senderQuery.$or = [
-          { createdByAdminId: String(authResult.apiKey.adminId) },
-          { createdByAdminId: null },
-        ];
-      }
-      const senderAccount = await User.findOne(senderQuery)
-        .select("_id")
-        .lean();
-      if (!senderAccount) {
+      if (
+        authResult.apiKey.senderUserId &&
+        requestedSenderId &&
+        String(authResult.apiKey.senderUserId) !== requestedSenderId
+      ) {
         return NextResponse.json(
           {
             success: false,
             error:
-              "No registered sender chat account was found for this phone number in the API key's workspace.",
+              "The supplied sender must match the sender bound to this API key",
           },
-          { status: 404 },
+          { status: 403 },
         );
       }
-      requestedSenderId = String(senderAccount._id);
-    }
-
-    if (
-      authResult.apiKey.senderUserId &&
-      requestedSenderId &&
-      String(authResult.apiKey.senderUserId) !== requestedSenderId
-    ) {
-      return NextResponse.json(
-        {
-          success: false,
-          error:
-            "The supplied sender must match the sender bound to this API key",
-        },
-        { status: 403 },
-      );
-    }
-    const senderId = String(authResult.apiKey.senderUserId || requestedSenderId);
-    if (!Types.ObjectId.isValid(senderId)) {
-      return NextResponse.json(
-        {
-          success: false,
-          error:
-            "Provide fromPhoneNumber or a chat-account ID in fromUserId, or bind a sender to this API key.",
-        },
-        { status: 400 },
-      );
+      senderId = String(authResult.apiKey.senderUserId || requestedSenderId);
+      if (!Types.ObjectId.isValid(senderId)) {
+        return NextResponse.json(
+          {
+            success: false,
+            error:
+              "Provide fromPhoneNumber or a chat-account ID in fromUserId, or bind a sender to this API key.",
+          },
+          { status: 400 },
+        );
+      }
     }
 
     const requestedAdminId = parsedBody.data.adminId?.trim();
@@ -359,16 +415,18 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const sender = await User.exists({ _id: senderId });
-    if (!sender) {
-      return NextResponse.json(
-        {
-          success: false,
-          error:
-            "Sender account not found. Check the chat account ID bound to this API key; the account must still exist.",
-        },
-        { status: 400 },
-      );
+    if (!isSmsBulk) {
+      const sender = await User.exists({ _id: senderId });
+      if (!sender) {
+        return NextResponse.json(
+          {
+            success: false,
+            error:
+              "Sender account not found. Check the chat account ID bound to this API key; the account must still exist.",
+          },
+          { status: 400 },
+        );
+      }
     }
 
     const recipientScope = parsedBody.data.recipientScope;
@@ -496,6 +554,7 @@ export async function POST(req: NextRequest) {
     const preparedMessages: Array<{
       recipient: string;
       toUserId: string;
+      smsTo?: string;
       text: string;
       type: "text" | (typeof messageTypes)[number];
       mediaUrl: string;
@@ -518,7 +577,7 @@ export async function POST(req: NextRequest) {
 
     for (const { target, profile, recipientInput } of knownRecipients) {
       const toUserId = String(profile._id);
-      if (toUserId === senderId) {
+      if (!isSmsBulk && toUserId === senderId) {
         skippedRecipients.push({
           recipient: recipientInput,
           toUserId,
@@ -527,6 +586,17 @@ export async function POST(req: NextRequest) {
           error: "Cannot send a message to the sender account.",
         });
         continue;
+      }
+
+      const smsMobile = normalizeIndianMobile(profile.mobile);
+      if (isSmsBulk && !smsMobile) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: `Recipient ${toUserId} has no valid registered Indian mobile number for SMS.`,
+          },
+          { status: 400 },
+        );
       }
 
       const language =
@@ -557,13 +627,36 @@ export async function POST(req: NextRequest) {
           { status: 400 },
         );
       }
-      if (text.length > 10000) {
+      if (isSmsBulk && target.recipient.attachment) {
         return NextResponse.json(
-          { success: false, error: `Recipient ${toUserId}'s rendered message is too long` },
+          {
+            success: false,
+            error: `Recipient ${toUserId} has an attachment; carrier SMS supports text only.`,
+          },
+          { status: 400 },
+        );
+      }
+      if (text.length > (isSmsBulk ? MAX_SMS_LENGTH : 10000)) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: isSmsBulk
+              ? `Recipient ${toUserId}'s SMS must be ${MAX_SMS_LENGTH} characters or fewer`
+              : `Recipient ${toUserId}'s rendered message is too long`,
+          },
           { status: 400 },
         );
       }
       const attachment = target.recipient.attachment;
+      if (!text.trim() && isSmsBulk) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: `Recipient ${toUserId}'s SMS text cannot be empty.`,
+          },
+          { status: 400 },
+        );
+      }
       if (!text.trim() && !attachment) continue;
 
       const attachmentValues = attachment
@@ -609,6 +702,7 @@ export async function POST(req: NextRequest) {
       preparedMessages.push({
         recipient: String(recipientInput || toUserId),
         toUserId,
+        ...(smsMobile ? { smsTo: `+91${smsMobile}` } : {}),
         text,
         type: attachment?.type || "text",
         mediaUrl,
@@ -647,6 +741,88 @@ export async function POST(req: NextRequest) {
         applyApiRateLimitHeaders(response.headers, rateLimit);
         return response;
       }
+    }
+
+    if (isSmsBulk) {
+      const smsResults: Array<{
+        recipient: string;
+        toUserId: string;
+        status: string;
+        messageId?: string;
+        error?: string;
+      }> = new Array(preparedMessages.length);
+      let nextRecipientIndex = 0;
+      const sendSmsBatch = async () => {
+        while (nextRecipientIndex < preparedMessages.length) {
+          const index = nextRecipientIndex;
+          nextRecipientIndex += 1;
+          const message = preparedMessages[index];
+          try {
+            if (!message.smsTo) {
+              throw new Error("Recipient has no normalized mobile number");
+            }
+            const sent = await sendSmsMessage({
+              to: message.smsTo,
+              body: message.text,
+            });
+            smsResults[index] = {
+              recipient: message.recipient,
+              toUserId: message.toUserId,
+              status: sent.status,
+              messageId: sent.sid,
+            };
+          } catch (error: unknown) {
+            console.error(
+              `[api/v1/messages/bulk] SMS failed for recipient ${index} (request ${requestId}):`,
+              error,
+            );
+            smsResults[index] = {
+              recipient: message.recipient,
+              toUserId: message.toUserId,
+              status: "failed",
+              error: "Twilio could not submit this SMS.",
+            };
+          }
+        }
+      };
+      await Promise.all(
+        Array.from(
+          { length: Math.min(3, preparedMessages.length) },
+          () => sendSmsBatch(),
+        ),
+      );
+
+      const failed = smsResults.filter((item) => item.error).length;
+      const submitted = smsResults.length - failed;
+      const skipped = skippedRecipients.map((item) => ({
+        recipient: item.recipient,
+        toUserId: item.toUserId,
+        status: "skipped" as const,
+        error: item.error,
+      }));
+      const response = NextResponse.json({
+        success: failed === 0 && skipped.length === 0,
+        deliveryChannel: "sms",
+        status:
+          failed === 0 && skipped.length === 0
+            ? "completed"
+            : submitted > 0
+              ? "partial"
+              : failed > 0
+                ? "failed"
+                : "skipped",
+        total: recipients.length,
+        submitted,
+        queued: 0,
+        failed,
+        skipped: skipped.length,
+        template: savedTemplateName,
+        message:
+          "SMS requests were submitted directly to Twilio; each returned status is an initial provider status, not a carrier delivery receipt.",
+        recipients: [...smsResults, ...skipped],
+      });
+      applyApiRateLimitHeaders(response.headers, rateLimit);
+      return response;
     }
 
     const preparedBatches: (typeof preparedMessages)[] = [];
