@@ -143,22 +143,21 @@ recipient must already be a registered HansariaConnect user with a valid mobile
 number on file:
 
 ```js
-const result = await client.sendSms({
-  to: "9876543210",                 // registered mobile or chat account id
-  text: "Your OTP is 4821.",        // plain text...
-});
+const recipient = await findRecipientForEvent(event); // Query your app's data.
+if (!recipient?.mobile) throw new Error("Recipient has no mobile number");
 
-// ...or a pre-approved saved template:
-await client.sendSms({
-  to: "9876543210",
+const result = await client.sendSms({
+  to: recipient.mobile,
   templateName: "otp-message",
   variables: { code: "4821" },
   language: "en",
 });
 
-console.log(result.message.id, result.message.status); // Twilio SID + status
+console.log(result.message.to, result.message.id, result.message.status);
 ```
 
+Pass the mobile number for the specific user who triggered the event; do not
+hardcode a sample number in production.
 SMS delivery is handled by the server's Twilio channel. If Twilio is not
 configured on the server, the endpoint returns `503`.
 

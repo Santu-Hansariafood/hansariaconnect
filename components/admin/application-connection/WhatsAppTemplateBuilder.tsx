@@ -14,6 +14,7 @@ import {
   getTemplateVariableNames,
   renderMessageTemplate,
 } from "@/lib/messageTemplates";
+import { normalizeIndianMobile } from "@/lib/auth/normalizeIndianMobile";
 import { getLocalizedTemplateText } from "@/lib/templateTranslations";
 import type { BuilderTemplate } from "./types";
 
@@ -43,6 +44,8 @@ export default function WhatsAppTemplateBuilder({
   const [language, setLanguage] = useState("");
   const [sampleValues, setSampleValues] = useState<Record<string, string>>({});
   const [recipient, setRecipient] = useState("");
+  const [sendChannel, setSendChannel] = useState<"in-app" | "sms">("sms");
+  const [smsApiKey, setSmsApiKey] = useState("");
   const [connectionMethod, setConnectionMethod] =
     useState<ConnectionMethod>("JavaScript");
   const [isSending, setIsSending] = useState(false);
@@ -297,6 +300,22 @@ echo $body;`,
       });
       return;
     }
+    if (sendChannel === "sms" && recipients.length > 50) {
+      setSendResult({
+        ok: false,
+        kind: "error",
+        text: "Send carrier SMS to a maximum of 50 numbers per batch.",
+      });
+      return;
+    }
+    if (sendChannel === "sms" && !smsApiKey.trim()) {
+      setSendResult({
+        ok: false,
+        kind: "error",
+        text: "Enter a send-enabled API key to send carrier SMS.",
+      });
+      return;
+    }
     if (recipients.length > 1000) {
       setSendResult({
         ok: false,
@@ -308,6 +327,94 @@ echo $body;`,
     setIsSending(true);
     setSendResult(null);
     try {
+      if (sendChannel === "sms") {
+        const normalizedRecipients = recipients.map(normalizeIndianMobile);
+        const validRecipients = normalizedRecipients.filter(
+          (mobile): mobile is string => mobile !== null,
+        );
+        if (validRecipients.length !== recipients.length) {
+          throw new Error(
+            "Every SMS recipient must be a valid registered Indian mobile number.",
+          );
+        }
+        if (new Set(validRecipients).size !== validRecipients.length) {
+          throw new Error(
+            "Duplicate mobile numbers found. Remove duplicates to avoid sending duplicate SMS.",
+          );
+        }
+        const smsResults: Array<{
+          recipient: string;
+          status?: string;
+          error?: string;
+        }> = new Array(validRecipients.length);
+        let nextRecipientIndex = 0;
+        const sendSmsBatch = async () => {
+          while (nextRecipientIndex < validRecipients.length) {
+            const index = nextRecipientIndex;
+            nextRecipientIndex += 1;
+            const toUserId = validRecipients[index];
+            try {
+              const response = await fetch("/api/v1/messages/sms", {
+                method: "POST",
+                headers: {
+                  Authorization: `Bearer ${smsApiKey.trim()}`,
+                  "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                  adminId: template.adminId,
+                  templateId: template._id,
+                  language: activeLanguage,
+                  toUserId,
+                  variables: values,
+                }),
+              });
+              const result = (await response.json().catch(() => null)) as {
+                error?: string;
+                message?: { status?: string };
+              } | null;
+              if (!response.ok) {
+                smsResults[index] = {
+                  recipient: toUserId,
+                  error:
+                    result?.error || `SMS request failed: ${response.status}`,
+                };
+              } else {
+                smsResults[index] = {
+                  recipient: toUserId,
+                  status: result?.message?.status || "unknown",
+                };
+              }
+            } catch (error: unknown) {
+              smsResults[index] = {
+                recipient: toUserId,
+                error:
+                  error instanceof Error ? error.message : "Network error",
+              };
+            }
+          }
+        };
+        await Promise.all(
+          Array.from(
+            { length: Math.min(3, validRecipients.length) },
+            () => sendSmsBatch(),
+          ),
+        );
+        const failed = smsResults.filter((item) => item.error);
+        const details = smsResults
+          .map((item) =>
+            item.error
+              ? `${item.recipient}: failed (${item.error})`
+              : `${item.recipient}: Twilio ${item.status}`,
+          )
+          .join("\n");
+        setSendResult({
+          ok: failed.length === 0,
+          kind: failed.length === 0 ? "sent" : "error",
+          text: `Twilio accepted ${validRecipients.length - failed.length} of ${validRecipients.length} SMS request(s). These are initial statuses, not final carrier delivery receipts. ${details}`,
+        });
+        return;
+      }
+
       const response = await fetch("/api/v1/messages", {
         method: "POST",
         headers: {
@@ -574,9 +681,9 @@ echo $body;`,
           </div>
         </div>
         <p className="mt-2 text-xs leading-5 text-slate-600">
-          Sending creates the chat message and in-app alert. A device push is
-          sent only when the recipient&apos;s notification preferences and
-          device subscription allow it.
+          In-app sends create the chat message and alert. Carrier SMS sends
+          use Twilio and report its initial status; that status is not a final
+          delivery receipt.
         </p>
       </div>
 
@@ -630,6 +737,31 @@ echo $body;`,
       </div>
 
       <div className="mt-4 grid gap-3 rounded-2xl border border-white/70 bg-white/90 p-4 shadow-sm sm:grid-cols-2">
+        <div className="sm:col-span-2">
+          <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+            Delivery channel
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {(["in-app", "sms"] as const).map((channel) => (
+              <button
+                key={channel}
+                type="button"
+                onClick={() => {
+                  setSendChannel(channel);
+                  setSendResult(null);
+                }}
+                aria-pressed={sendChannel === channel}
+                className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
+                  sendChannel === channel
+                    ? `${accentSolid} text-white`
+                    : "border border-slate-300 text-slate-700 dark:border-slate-600 dark:text-slate-200"
+                }`}
+              >
+                {channel === "sms" ? "Carrier SMS (up to 50)" : "In-app chat"}
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="grid content-start gap-1 text-sm font-medium text-slate-700 dark:text-slate-200">
           <span>Recipients ({recipients.length})</span>
           <textarea
@@ -640,29 +772,55 @@ echo $body;`,
             }}
             rows={3}
             className="rounded-lg border border-slate-300 px-3 py-2 font-normal dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-            placeholder={"One mobile number, or multiple separated by commas/new lines"}
+            placeholder={
+              sendChannel === "sms"
+                ? "One registered mobile number"
+                : "One mobile number, or multiple separated by commas/new lines"
+            }
           />
-          <button
-            type="button"
-            onClick={selectAllAccounts}
-            disabled={isLoadingRecipients || isSending}
-            className="justify-self-start rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-wait disabled:opacity-60 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800"
-          >
-            {isLoadingRecipients ? "Loading accounts..." : "Select all workspace mobile numbers"}
-          </button>
+          {sendChannel === "in-app" && (
+            <button
+              type="button"
+              onClick={selectAllAccounts}
+              disabled={isLoadingRecipients || isSending}
+              className="justify-self-start rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-wait disabled:opacity-60 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              {isLoadingRecipients
+                ? "Loading accounts..."
+                : "Select all workspace mobile numbers"}
+            </button>
+          )}
           <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
-            One registered number sends one chat message. Two or more
-            automatically queue a bulk job (up to 1,000 accounts), delivered
-            one recipient at a time. Poll the returned job status to see each
-            recipient&apos;s result. This sends in-app chat messages, not
-            carrier SMS.
+            {sendChannel === "sms"
+              ? "Sends up to 50 registered Indian mobile numbers directly through Twilio, without creating an in-app bulk job. Twilio charges may apply per SMS."
+              : "One registered number sends one chat message. Two or more automatically queue a bulk job (up to 1,000 accounts), delivered one recipient at a time."}
           </span>
         </div>
-        <p className="rounded-lg bg-emerald-50 p-3 text-xs leading-5 text-emerald-900 sm:col-span-2">
-          Admin Profile test sends use this workspace&apos;s active primary API
-          key and its bound sender account. The key secret stays on the server
-          and is not exposed here.
-        </p>
+        {sendChannel === "sms" ? (
+          <label className="grid content-start gap-1 text-sm font-medium text-slate-700 dark:text-slate-200">
+            Send-enabled API key
+            <input
+              type="password"
+              autoComplete="off"
+              value={smsApiKey}
+              onChange={(event) => setSmsApiKey(event.target.value)}
+              className="rounded-lg border border-slate-300 px-3 py-2 font-normal dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              placeholder="Paste API key"
+            />
+            <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
+              Used only for these requests and not saved. The template must be
+              approved and Twilio must be configured on the server. Use this
+              only on a trusted admin device. Keep this page open until all
+              per-number results appear.
+            </span>
+          </label>
+        ) : (
+          <p className="rounded-lg bg-emerald-50 p-3 text-xs leading-5 text-emerald-900 sm:col-span-2">
+            In-app test sends use this workspace&apos;s active primary API key
+            and its bound sender account. The key secret stays on the server
+            and is not exposed here.
+          </p>
+        )}
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-3 rounded-2xl bg-[#f0f2f5] p-3">
@@ -671,7 +829,11 @@ echo $body;`,
           onClick={sendTestMessage}
           disabled={isSending || isLoadingRecipients}
           aria-busy={isSending}
-          aria-label={`Send to ${recipients.length} recipient(s)`}
+          aria-label={
+            sendChannel === "sms"
+              ? `Send ${recipients.length} carrier SMS recipient(s)`
+              : `Send to ${recipients.length} recipient(s)`
+          }
           className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-full bg-[#00a884] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#008f72] disabled:cursor-not-allowed disabled:bg-slate-400"
         >
           {isSending ? (
@@ -682,11 +844,19 @@ echo $body;`,
           ) : (
             <Send className="h-5 w-5" aria-hidden="true" />
           )}
-          {isSending ? "Sending..." : `Send to ${recipients.length}`}
+          {isSending
+            ? sendChannel === "sms"
+              ? "Sending SMS..."
+              : "Sending..."
+            : sendChannel === "sms"
+              ? recipients.length > 1
+                ? `Send ${recipients.length} SMS`
+                : "Send SMS"
+              : `Send to ${recipients.length}`}
         </button>
         <span
           aria-live="polite"
-          className={`min-w-0 flex-1 text-sm ${
+          className={`min-w-0 flex-1 break-words whitespace-pre-wrap text-sm ${
             sendResult
               ? sendResult.ok
                 ? "text-emerald-800"
@@ -695,19 +865,25 @@ echo $body;`,
           }`}
         >
           {isSending
-            ? isBulkSend
+            ? sendChannel === "sms"
+              ? "Sending one SMS through Twilio..."
+              : isBulkSend
               ? `Queueing ${recipients.length} chat messages for delivery...`
               : "Creating the chat message and notifying the recipient..."
             : sendResult?.text ||
-              (isBulkSend
+              (sendChannel === "sms"
+                ? "Enter one number and click Send SMS"
+                : isBulkSend
                 ? `Send to ${recipients.length} registered accounts`
                 : "Send a test to one registered account")}
         </span>
       </div>
       <p className="mt-2 px-1 text-xs leading-5 text-slate-600">
-        This WhatsApp-inspired interface sends HansariaConnect in-app chat
-        messages and alerts, not WhatsApp messages or carrier SMS. The key is
-        used in this page only and is never saved by HansariaConnect.
+        In-app chat mode sends HansariaConnect messages and alerts, not
+        WhatsApp messages or carrier SMS. Carrier SMS mode sends up to 50
+        individual SMS requests through Twilio, without using the in-app bulk
+        queue. The SMS API key is used for those requests only and is not saved
+        by HansariaConnect.
       </p>
         </div>
       </div>

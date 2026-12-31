@@ -773,11 +773,11 @@ export function AdminProfilePanel({
             Send with HFConnect Template
           </h2>
           <p className="mt-1 text-sm leading-6 text-slate-600 dark:text-slate-400">
-            This builder sends one-recipient and bulk in-app messages. For
-            carrier SMS, open the template&apos;s API integration example and
-            choose One recipient SMS. SMS requires a send-enabled API key, a
-            registered Indian mobile number, an approved template, and
-            server-side Twilio configuration.
+            Choose In-app chat to create chat messages or queue a bulk send.
+            Choose Carrier SMS to send up to 50 numbers directly through
+            Twilio without putting them on the in-app queue. SMS requires a
+            send-enabled API key, registered Indian mobile numbers, an approved
+            template, and server-side Twilio configuration.
           </p>
         </div>
       <WhatsAppTemplateBuilder

@@ -376,17 +376,21 @@ echo curl_exec($ch);`,
   };
 
   const smsSnippets: Record<CodeLanguage, string> = {
-    curl: `curl -X POST "${SMS_ENDPOINT}" \\
+    curl: `# Set this from the recipient record in your app before sending.
+RECIPIENT_MOBILE="CURRENT_RECIPIENT_MOBILE"
+curl -X POST "${SMS_ENDPOINT}" \\
   -H "Authorization: Bearer $HANSARIA_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{
     "adminId": ${jsonAdminId},
     "templateId": ${jsonTemplateId},
     "language": ${JSON.stringify(activeSmsLanguage)},
-    "toUserId": "RECIPIENT_MOBILE",
+    "toUserId": "'"$RECIPIENT_MOBILE"'",
     "variables": ${valuesJson}
   }'`,
-    JavaScript: `const response = await fetch("${SMS_ENDPOINT}", {
+    JavaScript: `async function sendTemplateSms(recipient) {
+  if (!recipient?.mobile) throw new Error("Recipient has no mobile number");
+  const response = await fetch("${SMS_ENDPOINT}", {
   method: "POST",
   headers: {
     Authorization: "Bearer " + process.env.HANSARIA_API_KEY,
@@ -396,16 +400,25 @@ echo curl_exec($ch);`,
     adminId: ${jsonAdminId},
     templateId: ${jsonTemplateId},
     language: ${JSON.stringify(activeSmsLanguage)},
-    toUserId: "RECIPIENT_MOBILE",
+    toUserId: recipient.mobile,
     variables: ${valuesJson}
   })
 });
 
 const result = await response.json();
 if (!response.ok) throw new Error(result.error);
-console.log("Twilio status:", result.message.status);`,
+  return result.message;
+}
+
+const recipient = await loadCurrentRecipientFromYourApp();
+const sms = await sendTemplateSms(recipient);
+console.log("Twilio status:", sms.status);`,
     Python: `import os
 import requests
+
+recipient = load_current_recipient_from_your_app()
+if not recipient.get("mobile"):
+    raise ValueError("Recipient has no mobile number")
 
 response = requests.post(
     "${SMS_ENDPOINT}",
@@ -414,7 +427,7 @@ response = requests.post(
         "adminId": ${jsonAdminId},
         "templateId": ${jsonTemplateId},
         "language": ${JSON.stringify(activeSmsLanguage)},
-        "toUserId": "RECIPIENT_MOBILE",
+        "toUserId": recipient["mobile"],
         "variables": ${valuesJson},
     },
     timeout=30,
@@ -422,11 +435,17 @@ response = requests.post(
 response.raise_for_status()
 print("Twilio status:", response.json()["message"]["status"])`,
     PHP: `<?php
+// Load the user who triggered this event from your application's data source.
+$recipient = loadCurrentRecipientFromYourApp();
+if (empty($recipient["mobile"])) {
+  throw new RuntimeException("Recipient has no mobile number");
+}
+
 $payload = [
   "adminId" => ${phpString(template.adminId)},
   "templateId" => ${phpString(template._id)},
   "language" => ${phpString(activeSmsLanguage)},
-  "toUserId" => "RECIPIENT_MOBILE",
+  "toUserId" => $recipient["mobile"],
   "variables" => (object)[${phpValues}]
 ];
 
@@ -967,11 +986,11 @@ console.log("Saved template ID:", result.template._id);`}</code>
             </p>
           ) : (
             <p className="mt-2 leading-5 text-slate-300">
-              Replace <code>RECIPIENT_MOBILE</code> with one registered
-              recipient&apos;s mobile number. This calls the Twilio SMS
-              channel; it is separate from the in-app send and bulk queue.
-              Twilio&apos;s initial status is not a final carrier delivery
-              receipt.
+              Read the number dynamically from the triggering user&apos;s
+              record (for example, <code>recipient.mobile</code> in
+              JavaScript). It must belong to a registered account. This calls
+              Twilio directly, not the in-app bulk queue; the initial Twilio
+              status is not a final carrier delivery receipt.
             </p>
           )}
           <div className="mt-3 rounded-lg border border-white/15 p-3">
