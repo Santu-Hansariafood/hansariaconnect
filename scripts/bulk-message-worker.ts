@@ -1,3 +1,4 @@
+import { loadEnvConfig } from "@next/env";
 import { connectDB } from "@/lib/db/db";
 import { processNextBulkMessageRecipient } from "@/lib/api/bulkMessageWorker";
 import Message from "@/models/message/Message";
@@ -17,6 +18,7 @@ const delay = (milliseconds: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
 
 async function runWorker() {
+  loadEnvConfig(process.cwd());
   if (!process.env.BULK_MESSAGE_WORKER_SECRET) {
     throw new Error("BULK_MESSAGE_WORKER_SECRET is not configured");
   }

@@ -1,15 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { Check, Copy, Download, Eye, EyeOff } from "lucide-react";
 import { getTemplateVariableNames } from "@/lib/messageTemplates";
+import { getLocalizedTemplateText } from "@/lib/templateTranslations";
 
 type CodeLanguage = "curl" | "JavaScript" | "Python" | "PHP";
-type SendMode = "single" | "bulk";
+type SendMode = "single" | "bulk" | "sms";
 
 const LANGUAGES: CodeLanguage[] = ["curl", "JavaScript", "Python", "PHP"];
 const ENDPOINT = "https://hfconnect.in/api/v1/messages/send";
 const BULK_ENDPOINT = "https://hfconnect.in/api/v1/messages/bulk";
+const SMS_ENDPOINT = "https://hfconnect.in/api/v1/messages/sms";
 const TEST_ENDPOINT = "https://hfconnect.in/api/v1/connection/test";
 
 const phpString = (value: string) =>
@@ -37,7 +39,7 @@ const createPostmanCollection = ({
       "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
   },
   description:
-    "Incoming API integration: your app calls the HansariaConnect API with POST requests. Set the apiKey collection variable before use. Requests use the exact template ID and workspace ID to avoid name ambiguity. Recipients must have registered HansariaConnect accounts. The API key must be bound to a sender account or include fromUserId. Configure outgoing signed message webhooks in Admin > API keys.",
+    "Incoming API integration: your app calls the HansariaConnect API with POST requests. Set the apiKey collection variable before use. Requests use the exact template ID and workspace ID to avoid name ambiguity. Recipients must have registered HansariaConnect accounts. In-app sends require a sender account bound to the API key or fromUserId; SMS uses the server's Twilio account. Configure outgoing signed message webhooks in Admin > API keys.",
   auth: {
     type: "bearer",
     bearer: [{ key: "token", value: "{{apiKey}}", type: "string" }],
@@ -79,6 +81,36 @@ const createPostmanCollection = ({
           options: { raw: { language: "json" } },
         },
         url: "{{baseUrl}}/api/v1/messages/send",
+      },
+    },
+    {
+      name: "Send SMS to one number",
+      request: {
+        description:
+          "Send one carrier SMS through the server's Twilio account. The recipient must be a registered account with a valid Indian mobile number, and Twilio must be configured on the server.",
+        method: "POST",
+        header: [{ key: "Content-Type", value: "application/json" }],
+        body: {
+          mode: "raw",
+          raw: JSON.stringify(
+            {
+              adminId,
+              templateId,
+              language: defaultLanguage || "en",
+              toUserId: "RECIPIENT_MOBILE",
+              variables: Object.fromEntries(
+                variables.map((variable) => [
+                  variable,
+                  `YOUR_${variable.toUpperCase()}`,
+                ]),
+              ),
+            },
+            null,
+            2,
+          ),
+          options: { raw: { language: "json" } },
+        },
+        url: "{{baseUrl}}/api/v1/messages/sms",
       },
     },
     {
@@ -179,10 +211,34 @@ export default function TemplateApiIntegrationExample({
   const [mode, setMode] = useState<SendMode>("single");
   const [apiKey, setApiKey] = useState("");
   const [senderUserId, setSenderUserId] = useState("");
+  const [smsLanguage, setSmsLanguage] = useState(
+    template.defaultLanguage || "en",
+  );
+  const [smsRecipient, setSmsRecipient] = useState("");
+  const [smsVariables, setSmsVariables] = useState<Record<string, string>>({});
+  const [smsSending, setSmsSending] = useState(false);
+  const [smsResult, setSmsResult] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
   const [showApiKey, setShowApiKey] = useState(false);
   const [copyStatus, setCopyStatus] = useState("");
 
   const subject = template.subject || template.header || "";
+  const smsLanguages = Array.from(
+    new Set([
+      template.defaultLanguage || "en",
+      ...Object.keys(template.translations || {}),
+    ]),
+  );
+  const activeSmsLanguage = smsLanguages.includes(smsLanguage)
+    ? smsLanguage
+    : template.defaultLanguage || "en";
+  const smsBody = getLocalizedTemplateText(
+    template.body,
+    template.translations,
+    activeSmsLanguage,
+  );
   const variableNames = Array.from(
     new Set(
       [
@@ -191,6 +247,13 @@ export default function TemplateApiIntegrationExample({
         template.footer || "",
         ...Object.values(template.translations || {}),
       ].flatMap(getTemplateVariableNames),
+    ),
+  );
+  const smsVariableNames = Array.from(
+    new Set(
+      [subject, smsBody, template.footer || ""].flatMap(
+        getTemplateVariableNames,
+      ),
     ),
   );
   const values = Object.fromEntries(
@@ -208,7 +271,8 @@ export default function TemplateApiIntegrationExample({
   const connectionValues = `HANSARIA_API_BASE_URL=https://hfconnect.in/api/v1
 HANSARIA_SEND_ENDPOINT=${ENDPOINT}
 HANSARIA_BULK_ENDPOINT=${BULK_ENDPOINT}
-HANSARIA_API_URL=${mode === "single" ? ENDPOINT : BULK_ENDPOINT}
+HANSARIA_SMS_ENDPOINT=${SMS_ENDPOINT}
+HANSARIA_API_URL=${mode === "single" ? ENDPOINT : mode === "bulk" ? BULK_ENDPOINT : SMS_ENDPOINT}
 HANSARIA_API_KEY=${envValue(apiKey || "YOUR_API_KEY")}
 ${senderUserId.trim() ? `HANSARIA_SENDER_USER_ID=${envValue(senderUserId.trim())}\n` : ""}HANSARIA_ADMIN_ID=${envValue(template.adminId)}
 HANSARIA_TEMPLATE_ID=${envValue(template._id)}
@@ -309,6 +373,78 @@ curl_setopt_array($ch, [
 ]);
 
 echo curl_exec($ch);`,
+  };
+
+  const smsSnippets: Record<CodeLanguage, string> = {
+    curl: `curl -X POST "${SMS_ENDPOINT}" \\
+  -H "Authorization: Bearer $HANSARIA_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "adminId": ${jsonAdminId},
+    "templateId": ${jsonTemplateId},
+    "language": ${JSON.stringify(activeSmsLanguage)},
+    "toUserId": "RECIPIENT_MOBILE",
+    "variables": ${valuesJson}
+  }'`,
+    JavaScript: `const response = await fetch("${SMS_ENDPOINT}", {
+  method: "POST",
+  headers: {
+    Authorization: "Bearer " + process.env.HANSARIA_API_KEY,
+    "Content-Type": "application/json"
+  },
+  body: JSON.stringify({
+    adminId: ${jsonAdminId},
+    templateId: ${jsonTemplateId},
+    language: ${JSON.stringify(activeSmsLanguage)},
+    toUserId: "RECIPIENT_MOBILE",
+    variables: ${valuesJson}
+  })
+});
+
+const result = await response.json();
+if (!response.ok) throw new Error(result.error);
+console.log("Twilio status:", result.message.status);`,
+    Python: `import os
+import requests
+
+response = requests.post(
+    "${SMS_ENDPOINT}",
+    headers={"Authorization": "Bearer " + os.environ["HANSARIA_API_KEY"]},
+    json={
+        "adminId": ${jsonAdminId},
+        "templateId": ${jsonTemplateId},
+        "language": ${JSON.stringify(activeSmsLanguage)},
+        "toUserId": "RECIPIENT_MOBILE",
+        "variables": ${valuesJson},
+    },
+    timeout=30,
+)
+response.raise_for_status()
+print("Twilio status:", response.json()["message"]["status"])`,
+    PHP: `<?php
+$payload = [
+  "adminId" => ${phpString(template.adminId)},
+  "templateId" => ${phpString(template._id)},
+  "language" => ${phpString(activeSmsLanguage)},
+  "toUserId" => "RECIPIENT_MOBILE",
+  "variables" => (object)[${phpValues}]
+];
+
+$ch = curl_init("${SMS_ENDPOINT}");
+curl_setopt_array($ch, [
+  CURLOPT_POST => true,
+  CURLOPT_HTTPHEADER => [
+    "Authorization: Bearer " . getenv("HANSARIA_API_KEY"),
+    "Content-Type: application/json"
+  ],
+  CURLOPT_POSTFIELDS => json_encode($payload),
+  CURLOPT_RETURNTRANSFER => true
+]);
+$response = curl_exec($ch);
+if ($response === false) {
+  throw new RuntimeException(curl_error($ch));
+}
+echo $response;`,
   };
 
 const bulkJavaScriptVariables = variableNames
@@ -476,7 +612,54 @@ return {
 const queued = await queueWorkspaceTemplate(${valuesJson});
 console.log("Queued:", queued.queued, "jobs:", queued.jobs);`;
 const visibleSnippet =
-  mode === "single" ? snippets[language] : bulkSnippets[language];
+  mode === "single"
+    ? snippets[language]
+    : mode === "bulk"
+      ? bulkSnippets[language]
+      : smsSnippets[language];
+
+const sendSms = async (event: FormEvent<HTMLFormElement>) => {
+  event.preventDefault();
+  setSmsSending(true);
+  setSmsResult(null);
+  try {
+    const response = await fetch("/api/v1/messages/sms", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey.trim()}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        adminId: template.adminId,
+        templateId: template._id,
+        language: activeSmsLanguage,
+        toUserId: smsRecipient.trim(),
+        variables: Object.fromEntries(
+          smsVariableNames.map((name) => [name, smsVariables[name] || ""]),
+        ),
+      }),
+    });
+    const result = (await response.json().catch(() => null)) as {
+      error?: string;
+      message?: { to?: string; status?: string };
+    } | null;
+    if (!response.ok) {
+      throw new Error(result?.error || `SMS request failed (${response.status})`);
+    }
+    setSmsResult({
+      ok: true,
+      text: `Twilio accepted the SMS for ${result?.message?.to || smsRecipient.trim()}. Initial status: ${result?.message?.status || "unknown"}; this is not a final delivery receipt.`,
+    });
+  } catch (error: unknown) {
+    console.error("[admin] SMS send failed:", error);
+    setSmsResult({
+      ok: false,
+      text: error instanceof Error ? error.message : "Could not send SMS.",
+    });
+  } finally {
+    setSmsSending(false);
+  }
+};
 
 const copy = async (value: string, label: string) => {
     try {
@@ -504,8 +687,8 @@ const copy = async (value: string, label: string) => {
           <p className="mt-1 leading-5 text-slate-300">
             Copy these settings into your other app&apos;s server-side
             environment file. Paste the API key to include it;
-            this template&apos;s name and the single and bulk endpoints are
-            filled in automatically. The key must belong to this
+            this template&apos;s name and the in-app, bulk, and SMS endpoints
+            are filled in automatically. The key must belong to this
             template&apos;s workspace. This is an HTTPS API configuration,
             not a database connection string. Enable template management for
             this key if your other app needs to create templates.
@@ -536,7 +719,7 @@ const copy = async (value: string, label: string) => {
           </div>
           <label className="mt-3 block">
             <span className="font-medium text-slate-200">
-              Sender chat account ID (optional if the API key is bound to a sender)
+              Sender chat account ID (in-app messages only)
             </span>
             <input
               type="text"
@@ -547,8 +730,9 @@ const copy = async (value: string, label: string) => {
               className="mt-1 w-full rounded-md border border-white/20 bg-slate-800 px-3 py-2 text-white placeholder:text-slate-400"
             />
             <span className="mt-1 block text-slate-400">
-              If you enter one, it is added to the test and generated send
-              requests. Otherwise, bind a sender account to the API key.
+              If you enter one, it is added to generated in-app send requests.
+              SMS uses the API key&apos;s workspace and the server&apos;s Twilio
+              account.
             </span>
           </label>
           <pre className="mt-2 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-black/30 p-3">
@@ -569,15 +753,15 @@ const copy = async (value: string, label: string) => {
             <p className="mt-1 leading-5 text-slate-300">
               Your app connects by sending HTTP requests to HansariaConnect
               (incoming integration). Download a Postman v2.1 collection with
-              a connection test, a single-number request, a multiple-number
-              bulk request, and a bulk status check. Import the JSON in
+              a connection test, a single in-app request, a single SMS request,
+              a multiple-number bulk request, and a bulk status check. Import the JSON in
               Postman, then set the collection&apos;s <code>apiKey</code>{" "}
               variable. Replace the sample numbers with registered
               HansariaConnect mobile numbers. Bulk sends queue up to 1,000
               unique recipients; the collection saves the returned job ID for
-              the status check. The export contains no API secret. Bind a
-              sender account to the API key, or add <code>fromUserId</code> to
-              the send requests.
+              the status check. SMS uses Twilio and does not need a
+              <code>fromUserId</code>; in-app sends do. The export contains no
+              API secret.
             </p>
             <button
               type="button"
@@ -629,7 +813,7 @@ console.log("Saved template ID:", result.template._id);`}</code>
         <div className="border-t border-white/15 pt-4">
           <h4 className="font-semibold text-white">3. Send a message</h4>
           <div className="mt-2 flex flex-wrap items-center gap-2">
-            {(["single", "bulk"] as const).map((option) => (
+            {(["single", "bulk", "sms"] as const).map((option) => (
               <button
                 key={option}
                 type="button"
@@ -641,7 +825,11 @@ console.log("Saved template ID:", result.template._id);`}</code>
                     : "border border-white/20 text-slate-200 hover:bg-white/10"
                 }`}
               >
-                {option === "single" ? "One recipient" : "Bulk (up to 1,000)"}
+                {option === "single"
+                  ? "One recipient (in-app)"
+                  : option === "bulk"
+                    ? "Bulk in-app (up to 1,000)"
+                    : "One recipient SMS"}
               </button>
             ))}
             {LANGUAGES.map((option) => (
@@ -667,6 +855,90 @@ console.log("Saved template ID:", result.template._id);`}</code>
               Copy
             </button>
           </div>
+          {mode === "sms" && (
+            <form
+              onSubmit={sendSms}
+              className="mt-3 rounded-lg border border-white/15 p-3"
+            >
+              <h5 className="font-semibold text-white">Send one real SMS</h5>
+              <p className="mt-1 leading-5 text-slate-300">
+                Sends only when you click the button. The recipient must be a
+                registered account with a valid Indian mobile number. Twilio
+                must be configured on the server. This form sends the API key
+                from this browser, so use it only on a trusted admin device.
+              </p>
+              <label className="mt-3 block">
+                <span className="font-medium text-slate-200">
+                  Recipient mobile number
+                </span>
+                <input
+                  type="tel"
+                  inputMode="tel"
+                  autoComplete="tel"
+                  value={smsRecipient}
+                  onChange={(event) => setSmsRecipient(event.target.value)}
+                  maxLength={14}
+                  required
+                  placeholder="10-digit registered mobile number"
+                  className="mt-1 w-full rounded-md border border-white/20 bg-slate-800 px-3 py-2 text-white placeholder:text-slate-400"
+                />
+              </label>
+              {smsLanguages.length > 1 && (
+                <label className="mt-3 block">
+                  <span className="font-medium text-slate-200">SMS language</span>
+                  <select
+                    value={activeSmsLanguage}
+                    onChange={(event) => setSmsLanguage(event.target.value)}
+                    className="mt-1 w-full rounded-md border border-white/20 bg-slate-800 px-3 py-2 text-white"
+                  >
+                    {smsLanguages.map((item) => (
+                      <option key={item} value={item}>
+                        {item}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {smsVariableNames.map((name) => (
+                <label key={name} className="mt-3 block">
+                  <span className="font-medium text-slate-200">{name}</span>
+                  <input
+                    value={smsVariables[name] || ""}
+                    onChange={(event) =>
+                      setSmsVariables((previous) => ({
+                        ...previous,
+                        [name]: event.target.value,
+                      }))
+                    }
+                    required
+                    className="mt-1 w-full rounded-md border border-white/20 bg-slate-800 px-3 py-2 text-white"
+                  />
+                </label>
+              ))}
+              <button
+                type="submit"
+                disabled={smsSending || !apiKey.trim()}
+                className="mt-3 rounded-md bg-emerald-400 px-3 py-2 font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {smsSending ? "Sending SMS…" : "Send SMS"}
+              </button>
+              {!apiKey.trim() && (
+                <p className="mt-2 text-xs text-amber-200">
+                  Paste a send-enabled API key above to enable SMS sending.
+                </p>
+              )}
+              {smsResult && (
+                <p
+                  role={smsResult.ok ? "status" : "alert"}
+                  className={`mt-2 text-sm ${
+                    smsResult.ok ? "text-emerald-200" : "text-rose-300"
+                  }`}
+                >
+                  {smsResult.text}
+                </p>
+              )}
+            </form>
+          )}
           <pre className="mt-2 max-h-[26rem] overflow-auto whitespace-pre-wrap break-words rounded-lg bg-black/30 p-3">
             <code>{visibleSnippet}</code>
           </pre>
@@ -680,7 +952,7 @@ console.log("Saved template ID:", result.template._id);`}</code>
                     .join(", ")}.`
                 : ". This template has no values to fill in."}
             </p>
-          ) : (
+          ) : mode === "bulk" ? (
             <p className="mt-2 leading-5 text-slate-300">
               Load contacts from your application&apos;s data source. The code
               maps each contact&apos;s <code>mobile</code> to the recipient and
@@ -692,6 +964,14 @@ console.log("Saved template ID:", result.template._id);`}</code>
               <code>jobId</code> and <code>statusUrl</code>; keep the bulk
               worker running to process the job. Each request accepts up to
               1,000 recipients.
+            </p>
+          ) : (
+            <p className="mt-2 leading-5 text-slate-300">
+              Replace <code>RECIPIENT_MOBILE</code> with one registered
+              recipient&apos;s mobile number. This calls the Twilio SMS
+              channel; it is separate from the in-app send and bulk queue.
+              Twilio&apos;s initial status is not a final carrier delivery
+              receipt.
             </p>
           )}
           <div className="mt-3 rounded-lg border border-white/15 p-3">
@@ -725,10 +1005,11 @@ console.log("Saved template ID:", result.template._id);`}</code>
             </p>
           </div>
           <p className="mt-1 leading-5 text-slate-300">
-            This sends an in-app chat message, not carrier SMS. Keep API keys
-            in server-side environment variables and call the API from your
-            backend. Browser requests expose the key to users; CORS only
-            controls which browser origins may read responses.
+            The one-recipient and bulk modes send in-app chat messages; the SMS
+            mode uses the server&apos;s Twilio channel. Keep API keys in
+            server-side environment variables when integrating with another
+            app. Browser requests expose the key to users; CORS only controls
+            which browser origins may read responses.
           </p>
         </div>
 
