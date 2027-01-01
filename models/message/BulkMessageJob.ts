@@ -10,6 +10,7 @@ export type BulkMessageRecipientStatus =
 export interface IBulkMessageJob extends Document {
   apiKeyId: string;
   senderId: string;
+  deliveryChannel: "in-app" | "sms";
   payload?: string;
   templateName?: string;
   status: "queued" | "processing" | "completed" | "partial" | "failed";
@@ -48,7 +49,12 @@ const RecipientSchema = new Schema(
 const BulkMessageJobSchema = new Schema<IBulkMessageJob>(
   {
     apiKeyId: { type: String, required: true, index: true },
-    senderId: { type: String, required: true },
+    senderId: { type: String, default: "" },
+    deliveryChannel: {
+      type: String,
+      enum: ["in-app", "sms"],
+      default: "in-app",
+    },
     payload: { type: String, required: true },
     templateName: { type: String },
     status: {

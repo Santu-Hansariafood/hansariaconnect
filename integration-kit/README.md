@@ -120,18 +120,21 @@ const result = await client.sendSmsToMany(
   { templateId: "YOUR_APPROVED_TEMPLATE_ID", adminId: "YOUR_WORKSPACE_ID" },
 );
 
-console.log(result.submitted, "submitted to Twilio");
-console.log(result.recipients); // per-recipient initial Twilio status or error
+console.log(result.queued, "SMS queued");
+console.log(result.statusUrl); // poll this for per-recipient results
 ```
 
-Carrier SMS bulk requests accept up to 50 registered recipients, submit
-directly to Twilio, and do not create an in-app bulk job. Twilio may initially
-report `queued`; that is a provider status, not a delivery receipt. Twilio
-charges may apply per SMS.
+Carrier SMS bulk requests accept up to 1000 registered recipients. The server
+**queues** the job (HTTP `202`) and a background worker sends each message at
+the SMS provider's pace, retrying failures — this keeps a large send from
+timing out. Poll `result.statusUrl` (or `GET /api/v1/messages/bulk/{jobId}`)
+until `status` is `completed`/`partial`/`failed` to read each recipient's
+`sent`/`failed`/`skipped` result. An initial `queued` provider status is not a
+delivery receipt. Provider charges may apply per SMS.
 
-> **In-app bulk job retention:** requests to `POST /api/v1/messages/bulk`
-> without `deliveryChannel: "sms"` create an in-app job that you poll through
-> `GET /api/v1/messages/bulk/{jobId}`. Those job records (status + per-recipient
+> **Bulk job retention:** both in-app and SMS bulk sends (`POST
+> /api/v1/messages/bulk`) create a job you poll through `GET
+> /api/v1/messages/bulk/{jobId}`. Those job records (status + per-recipient
 > results) are auto-deleted 14 days after creation.
 
 ---
@@ -232,13 +235,14 @@ Returns `503` if the server's SMS channel is not configured.
 
 ### `POST /api/v1/messages/bulk` with `deliveryChannel: "sms"`
 
-Submit an explicit list of up to 50 recipients for direct carrier SMS. Each
-recipient uses `toUserId` (a registered mobile number or account ID), optional
-`language`, and its own `variables` object. The request returns per-recipient
-Twilio SIDs and initial statuses synchronously; it does not create a bulk job.
-Do not pass `recipientScope`, `fromUserId`, or `fromPhoneNumber` for SMS.
-Without `deliveryChannel: "sms"`, this endpoint retains its in-app queued
-behavior.
+Queue an explicit list of up to 1000 registered recipients for carrier SMS.
+Each recipient uses `toUserId` (a registered mobile number or account ID),
+optional `language`, and its own `variables` object. The request returns `202`
+with a `statusUrl`; a background worker sends each SMS at the SMS provider's
+pace and retries failures. Poll `statusUrl` for per-recipient `sent` / `failed`
+/ `skipped` results. Do not pass `recipientScope`, `fromUserId`, or
+`fromPhoneNumber` for SMS. Without `deliveryChannel: "sms"`, this endpoint
+queues an in-app bulk job instead.
 
 ---
 

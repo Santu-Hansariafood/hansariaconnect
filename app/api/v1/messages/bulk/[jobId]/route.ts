@@ -12,6 +12,7 @@ import {
 type BulkJobStatusSnapshot = {
   _id: Types.ObjectId;
   status: "queued" | "processing" | "completed" | "partial" | "failed";
+  deliveryChannel?: "in-app" | "sms";
   recipients: Array<{
     recipient: string;
     status: "pending" | "processing" | "sent" | "failed" | "skipped";
@@ -67,7 +68,7 @@ export async function GET(
     _id: jobId,
     apiKeyId: String(authResult.apiKey._id),
   })
-    .select("status recipients createdAt completedAt")
+    .select("status deliveryChannel recipients createdAt completedAt")
     .lean<BulkJobStatusSnapshot>();
   if (!job) {
     return NextResponse.json(
@@ -90,6 +91,7 @@ export async function GET(
     success: true,
     jobId: String(job._id),
     status: job.status,
+    deliveryChannel: job.deliveryChannel || "in-app",
     total: job.recipients.length,
     sent,
     failed,

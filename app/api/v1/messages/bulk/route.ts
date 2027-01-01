@@ -13,10 +13,7 @@ import AdminTemplate from "@/models/admin/AdminTemplate";
 import { joinTemplateParts, renderMessageTemplate } from "@/lib/messageTemplates";
 import { getLocalizedTemplateText } from "@/lib/templateTranslations";
 import { readJsonRequestBody } from "@/lib/apiRequestBody";
-import {
-  isSmsConfigured,
-  sendSmsMessage,
-} from "@/lib/sms";
+import { isSmsConfigured } from "@/lib/sms";
 import {
   applyApiRateLimitHeaders,
   consumeApiRateLimit,
@@ -24,7 +21,7 @@ import {
 } from "@/lib/apiRateLimit";
 
 const MAX_RECIPIENTS = 1000;
-const MAX_SMS_RECIPIENTS = 50;
+const MAX_SMS_RECIPIENTS = 1000;
 const MAX_SMS_LENGTH = 1600;
 const messageTypes = ["image", "video", "voice", "pdf", "excel", "file"] as const;
 const senderPhoneSchema = z.union([
@@ -122,6 +119,31 @@ const isHttpsUrl = (value: string) => {
   } catch {
     return false;
   }
+};
+
+/**
+ * The public origin to use in returned URLs. Behind a reverse proxy
+ * `req.nextUrl.origin` resolves to the app's internal address (e.g.
+ * http://localhost:4000), which leaks the wrong base URL to API callers.
+ * Prefer an explicitly configured public URL, then the forwarded request
+ * headers set by the proxy, and fall back to the request origin locally.
+ */
+const resolvePublicOrigin = (req: NextRequest): string => {
+  const configured = process.env.NEXT_PUBLIC_APP_URL?.trim();
+  if (configured) return configured.replace(/\/+$/, "");
+
+  const forwardedHost = req.headers
+    .get("x-forwarded-host")
+    ?.split(",")[0]
+    ?.trim();
+  const host =
+    forwardedHost || req.headers.get("host")?.split(",")[0]?.trim();
+  if (host) {
+    const proto =
+      req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() || "https";
+    return `${proto}://${host}`;
+  }
+  return req.nextUrl.origin;
 };
 
 export async function POST(req: NextRequest) {
@@ -743,88 +765,12 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    if (isSmsBulk) {
-      const smsResults: Array<{
-        recipient: string;
-        toUserId: string;
-        status: string;
-        messageId?: string;
-        error?: string;
-      }> = new Array(preparedMessages.length);
-      let nextRecipientIndex = 0;
-      const sendSmsBatch = async () => {
-        while (nextRecipientIndex < preparedMessages.length) {
-          const index = nextRecipientIndex;
-          nextRecipientIndex += 1;
-          const message = preparedMessages[index];
-          try {
-            if (!message.smsTo) {
-              throw new Error("Recipient has no normalized mobile number");
-            }
-            const sent = await sendSmsMessage({
-              to: message.smsTo,
-              body: message.text,
-            });
-            smsResults[index] = {
-              recipient: message.recipient,
-              toUserId: message.toUserId,
-              status: sent.status,
-              messageId: sent.sid,
-            };
-          } catch (error: unknown) {
-            console.error(
-              `[api/v1/messages/bulk] SMS failed for recipient ${index} (request ${requestId}):`,
-              error,
-            );
-            smsResults[index] = {
-              recipient: message.recipient,
-              toUserId: message.toUserId,
-              status: "failed",
-              error: "Twilio could not submit this SMS.",
-            };
-          }
-        }
-      };
-      await Promise.all(
-        Array.from(
-          { length: Math.min(3, preparedMessages.length) },
-          () => sendSmsBatch(),
-        ),
-      );
-
-      const failed = smsResults.filter((item) => item.error).length;
-      const submitted = smsResults.length - failed;
-      const skipped = skippedRecipients.map((item) => ({
-        recipient: item.recipient,
-        toUserId: item.toUserId,
-        status: "skipped" as const,
-        error: item.error,
-      }));
-      const response = NextResponse.json({
-        success: failed === 0 && skipped.length === 0,
-        deliveryChannel: "sms",
-        status:
-          failed === 0 && skipped.length === 0
-            ? "completed"
-            : submitted > 0
-              ? "partial"
-              : failed > 0
-                ? "failed"
-                : "skipped",
-        total: recipients.length,
-        submitted,
-        queued: 0,
-        failed,
-        skipped: skipped.length,
-        template: savedTemplateName,
-        message:
-          "SMS requests were submitted directly to Twilio; each returned status is an initial provider status, not a carrier delivery receipt.",
-        recipients: [...smsResults, ...skipped],
-      });
-      applyApiRateLimitHeaders(response.headers, rateLimit);
-      return response;
-    }
-
+    /*
+     * Both channels are queued and delivered by the background worker: in-app
+     * jobs write chat messages, SMS jobs send carrier messages. Queueing keeps
+     * a large send (up to 1000 recipients) from blocking the HTTP request and
+     * lets failed SMS retry automatically. Callers poll the returned statusUrl.
+     */
     const preparedBatches: (typeof preparedMessages)[] = [];
     for (let offset = 0; offset < preparedMessages.length; offset += MAX_RECIPIENTS) {
       preparedBatches.push(
@@ -849,6 +795,7 @@ export async function POST(req: NextRequest) {
       const jobPayload = JSON.stringify([
         ...batch.map((item) => ({
           toUserId: item.toUserId,
+          smsTo: item.smsTo || "",
           text: item.text,
           mediaUrl: item.mediaUrl,
           fileName: item.fileName,
@@ -858,6 +805,7 @@ export async function POST(req: NextRequest) {
         })),
         ...batchSkipped.map(() => ({
           toUserId: "",
+          smsTo: "",
           text: "",
           mediaUrl: "",
           fileName: "",
@@ -870,6 +818,7 @@ export async function POST(req: NextRequest) {
         _id: jobId,
         apiKeyId: String(authResult.apiKey._id),
         senderId,
+        deliveryChannel: isSmsBulk ? "sms" : "in-app",
         templateName: savedTemplateName,
         status: "queued",
         payload: encryptBulkMessageJobPayload(String(jobId), jobPayload),
@@ -881,7 +830,7 @@ export async function POST(req: NextRequest) {
         queued: batch.length,
         statusUrl: new URL(
           `/api/v1/messages/bulk/${String(job._id)}`,
-          req.nextUrl.origin,
+          resolvePublicOrigin(req),
         ).toString(),
       });
     }
@@ -889,6 +838,7 @@ export async function POST(req: NextRequest) {
     const response = NextResponse.json(
       {
         success: true,
+        ...(isSmsBulk ? { deliveryChannel: "sms" } : {}),
         ...(recipientScope ? { recipientScope, eligible: preparedMessages.length } : {}),
         queued: preparedMessages.length,
         skipped: skippedRecipients.length,

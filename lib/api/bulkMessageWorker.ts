@@ -15,6 +15,7 @@ import {
   invalidateUserConversations,
 } from "@/lib/redis/redis";
 import { templateActionButtonsSchema } from "@/lib/templateActionButtons";
+import { sendSmsMessage } from "@/lib/sms";
 import { dispatchApiKeyWebhookEvent } from "@/lib/webhooks";
 
 const MAX_ATTEMPTS = 5;
@@ -23,6 +24,7 @@ const RECIPIENTS_PER_BATCH = 1;
 const bulkPayloadSchema = z.array(
   z.object({
     toUserId: z.string(),
+    smsTo: z.string().optional().default(""),
     text: z.string(),
     mediaUrl: z.string(),
     fileName: z.string(),
@@ -257,6 +259,43 @@ export async function processNextBulkMessageRecipient(): Promise<boolean> {
     const recipientPath = `recipients.${recipientIndex}`;
 
     try {
+      if (job.deliveryChannel === "sms") {
+        if (!messageData.smsTo) {
+          throw new Error("SMS recipient has no mobile number");
+        }
+        const sent = await sendSmsMessage({
+          to: messageData.smsTo,
+          body: messageData.text,
+        });
+        await BulkMessageJob.updateOne(
+          { _id: job._id },
+          {
+            $set: {
+              [`${recipientPath}.status`]: "sent",
+              [`${recipientPath}.messageId`]: sent.sid,
+              [`${recipientPath}.error`]: "",
+              [`${recipientPath}.nextAttemptAt`]: null,
+            },
+          },
+        );
+        await dispatchApiKeyWebhookEvent(job.apiKeyId, "message.created", {
+          message: {
+            id: sent.sid,
+            from: "",
+            to: messageData.smsTo,
+            type: "text",
+            text: messageData.text,
+            mediaUrl: "",
+            fileName: "",
+            fileSize: "",
+            buttons: [],
+            timestamp: new Date(),
+            status: sent.status,
+          },
+        });
+        return;
+      }
+
       const encrypted = {
         text: encryptDirectMessageContent(senderId, toUserId, messageData.text),
         mediaUrl: encryptDirectMessageContent(

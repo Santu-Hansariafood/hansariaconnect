@@ -172,8 +172,10 @@ export function createHansariaClient(options = {}) {
   }
 
   /**
-   * Submit carrier SMS to registered recipients without creating an in-app
-   * bulk job. The server returns each Twilio request's initial status.
+   * Queue carrier SMS to registered recipients. The server accepts the job
+   * (HTTP 202) and a background worker sends the messages at the SMS
+   * provider's pace, retrying failures. Poll the returned statusUrl (or
+   * getBulkJob) for per-recipient results.
    * @param {Array<{to: string, variables?: object, language?: string}>} recipients
    * @param {object} [defaults] Shared template and workspace fields
    */
@@ -183,9 +185,9 @@ export function createHansariaClient(options = {}) {
         "sendSmsToMany expects a non-empty array of recipients.",
       );
     }
-    if (recipients.length > 50) {
+    if (recipients.length > 1000) {
       throw new HansariaApiError(
-        "sendSmsToMany supports at most 50 recipients per request.",
+        "sendSmsToMany supports at most 1000 recipients per request.",
       );
     }
     if (defaults.fromUserId || defaults.fromPhoneNumber) {
