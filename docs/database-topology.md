@@ -82,20 +82,3 @@ messages. Keep the same `ENCRYPTION_SECRET` (or the configured fallback) in
 both processes and do not rotate it while jobs are pending, because queued
 message data is encrypted before it is stored. Do not remove the
 `BULK_MESSAGE_WORKER_SECRET` while jobs are pending.
-
-For PM2, start the checked-in `ecosystem.config.cjs` from the application
-directory. Its `cwd` is anchored to the config file, so PM2 does not depend on
-the shell or daemon's current directory:
-
-```bash
-cd /var/www/chat/hansariaconnect
-pm2 delete hfconnect-bulk-worker
-pm2 start ecosystem.config.cjs --only hfconnect-bulk-worker
-pm2 save
-pm2 describe hfconnect-bulk-worker
-pm2 logs hfconnect-bulk-worker --lines 20
-```
-
-Confirm `pm2 describe` reports `/var/www/chat/hansariaconnect` as the working
-directory and the logs show `[bulk-message-worker] Started`. Deleting this
-named PM2 process only restarts the worker; it does not delete queued jobs.
