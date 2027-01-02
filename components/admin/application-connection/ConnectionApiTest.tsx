@@ -613,30 +613,26 @@ async function sendTemplate({ toUserId, recipients, variables = {} }) {
       const result = (await response.json().catch(() => null)) as {
         success?: boolean;
         error?: string;
-        queued?: number;
+        sent?: number;
+        failed?: number;
         skipped?: number;
-        jobId?: string;
       } | null;
       if (!response.ok || !result?.success) {
         throw new Error(
           result?.error || `Bulk request failed: ${response.status}`,
         );
       }
-      if (!result.jobId) {
-        throw new Error(
-          "No bulk job was created. Check that recipients are registered and are not the sender account.",
-        );
-      }
-      const queuedCount = result.queued ?? recipients.length;
+      const sentCount = result.sent ?? recipients.length;
+      const failedCount = result.failed ?? 0;
       const skippedCount = result.skipped ?? 0;
       setStatus(
-        `Queued ${queuedCount} recipient(s); skipped ${skippedCount} unregistered or ineligible recipient(s). Job ${result.jobId} will appear under In-app message history > Bulk send jobs.`,
+        `Sent ${sentCount} in-app recipient(s); ${failedCount} failed; ${skippedCount} skipped. No bulk job was created.`,
       );
     } catch (cause: unknown) {
       setError(
         cause instanceof Error
           ? cause.message
-          : "Failed to queue the bulk test.",
+          : "Failed to send the bulk test.",
       );
     } finally {
       setBusy(null);

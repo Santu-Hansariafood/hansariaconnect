@@ -172,10 +172,9 @@ export function createHansariaClient(options = {}) {
   }
 
   /**
-   * Queue carrier SMS to registered recipients. The server accepts the job
-   * (HTTP 202) and a background worker sends the messages at the SMS
-   * provider's pace, retrying failures. Poll the returned statusUrl (or
-   * getBulkJob) for per-recipient results.
+   * Submit carrier SMS directly to registered recipients. The bulk API sends
+   * through Twilio during the request and returns per-recipient initial statuses.
+   * It does not create a pending bulk job or use a separate worker.
    * @param {Array<{to: string, variables?: object, language?: string}>} recipients
    * @param {object} [defaults] Shared template and workspace fields
    */

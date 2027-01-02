@@ -38,11 +38,10 @@ document.querySelector("#hfconnect-form").addEventListener("submit", async (even
       })
     });
     const result = await response.json();
-    if (!response.ok) throw new Error(result.error || "Could not queue messages");
+    if (!response.ok) throw new Error(result.error || "Could not send messages");
     resultElement.textContent =
-      "Queued " + result.queued + " opted-in workspace users in " +
-      (result.jobs || []).length + " job(s). " +
-      (result.jobs || []).map((job) => job.statusUrl).join(" ");
+      "Sent " + (result.sent || 0) + " opted-in workspace users; " +
+      (result.failed || 0) + " failed; " + (result.skipped || 0) + " skipped.";
   } catch (error) {
     resultElement.textContent = error.message;
   }
@@ -290,9 +289,10 @@ if (!response.ok) {
   throw new Error(result.error || \`Request failed: \${response.status}\`);
 }
 return {
-  queued: result.queued,
-  jobId: result.jobId,
-  statusUrl: result.statusUrl
+  sent: result.sent,
+  failed: result.failed,
+  skipped: result.skipped,
+  recipients: result.recipients
 };
 }
 
@@ -332,7 +332,7 @@ response = requests.post(
 )
 response.raise_for_status()
 result = response.json()
-print("Queued:", result["queued"], "Job:", result["jobId"], "Status:", result["statusUrl"])`,
+print("Status:", result["status"], "Sent:", result["sent"], "Failed:", result["failed"])`,
     PHP: `<?php
 $contacts = loadRecipientsFromYourApp(); // Replace with your app's database/API query.
 if (!$contacts || count($contacts) > 1000) {
@@ -542,8 +542,8 @@ echo $body;`,
       </p>
       <p className="mt-2 text-xs leading-5 text-slate-500 dark:text-slate-400">
         Keep the API key in your other app&apos;s server environment; never put
-        it in browser code. Bulk sends are queued and return a job ID and status
-        URL. This inline mode does not require a saved template; the submitted
+        it in browser code. Bulk sends run directly in the API request and return
+        sent, failed, and skipped counts. This inline mode does not require a saved template; the submitted
         message text and variables are sent with the request.
       </p>
       <details className="mt-4 rounded-xl border border-slate-200 p-4 dark:border-slate-700">
@@ -572,8 +572,8 @@ echo $body;`,
         </pre>
         <p className="mt-2 text-xs leading-5 text-slate-500 dark:text-slate-400">
           Bind a registered sender mobile to the API key once in Admin → API
-          Keys. The server response includes queued counts and one or more job
-          status URLs; queued is not a delivery receipt. Recipients can opt in
+          Keys. The server sends directly and returns sent, failed, and skipped
+          counts. No bulk worker or status polling is required. Recipients can opt in
           or out from their HansariaConnect Settings.
         </p>
       </details>

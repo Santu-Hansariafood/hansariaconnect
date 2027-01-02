@@ -117,7 +117,7 @@ const createPostmanCollection = ({
       name: "Send to multiple numbers (bulk)",
       request: {
         description:
-          "Send to up to 1,000 unique registered recipients. Replace both mobile placeholders and provide each recipient's template variables. The request queues asynchronously; copy jobId from the response and use Check bulk job status.",
+          "Send to up to 1,000 unique registered recipients directly from this API request. Replace both mobile placeholders and provide each recipient's template variables. The response contains per-recipient sent, failed, and skipped results; it does not queue a bulk job.",
         method: "POST",
         header: [{ key: "Content-Type", value: "application/json" }],
         body: {
@@ -157,20 +157,6 @@ const createPostmanCollection = ({
         },
         url: "{{baseUrl}}/api/v1/messages/bulk",
       },
-      event: [
-        {
-          listen: "test",
-          script: {
-            type: "text/javascript",
-            exec: [
-              "if (pm.response.code === 202) {",
-              "  const result = pm.response.json();",
-              "  if (result.jobId) pm.collectionVariables.set('jobId', result.jobId);",
-              "}",
-            ],
-          },
-        },
-      ],
     },
     {
       name: "Send SMS to multiple numbers",
@@ -217,20 +203,10 @@ const createPostmanCollection = ({
         url: "{{baseUrl}}/api/v1/messages/bulk",
       },
     },
-    {
-      name: "Check bulk job status",
-      request: {
-        description:
-          "Run after the bulk request. The collection saves jobId from the accepted (202) response automatically.",
-        method: "GET",
-        url: "{{baseUrl}}/api/v1/messages/bulk/{{jobId}}",
-      },
-    },
   ],
   variable: [
     { key: "baseUrl", value: "https://hfconnect.in", type: "string" },
     { key: "apiKey", value: "", type: "string" },
-    { key: "jobId", value: "", type: "string" },
   ],
 });
 
@@ -568,7 +544,7 @@ const response = await fetch("${BULK_ENDPOINT}", {
 
 const result = await response.json();
 if (!response.ok) throw new Error(result.error || "Bulk request failed");
-console.log("Job:", result.jobId, "Status:", result.statusUrl);`,
+console.log("Status:", result.status, "Sent:", result.sent, "Failed:", result.failed);`,
   Python: `import os
 import requests
 
@@ -599,7 +575,7 @@ response = requests.post(
 )
 response.raise_for_status()
 result = response.json()
-print("Job:", result["jobId"], "Status:", result["statusUrl"])`,
+print("Status:", result["status"], "Sent:", result["sent"], "Failed:", result["failed"])`,
   PHP: `<?php
 $contacts = loadRecipientsFromYourApp(); // Replace with your app's database/API query.
 if (!$contacts) {
@@ -806,13 +782,16 @@ if (!response.ok) {
 }
 
 return {
-  queued: result.queued,
-  jobs: (result.jobs || []).map(({ jobId, statusUrl }) => ({ jobId, statusUrl }))
+  status: result.status,
+  sent: result.sent,
+  failed: result.failed,
+  skipped: result.skipped,
+  recipients: result.recipients
 };
 }
 
-const queued = await queueWorkspaceTemplate(${valuesJson});
-console.log("Queued:", queued.queued, "jobs:", queued.jobs);`;
+const delivered = await queueWorkspaceTemplate(${valuesJson});
+console.log("Status:", delivered.status, "Sent:", delivered.sent, "Failed:", delivered.failed);`;
 const visibleSnippet =
   mode === "single"
     ? snippets[language]
@@ -958,13 +937,11 @@ const copy = async (value: string, label: string) => {
               Your app connects by sending HTTP requests to HansariaConnect
               (incoming integration). Download a Postman v2.1 collection with
               a connection test, a single in-app request, a single SMS request,
-              an in-app bulk request, a bulk SMS request, and a bulk status
-              check. Import the JSON in
+              an in-app bulk request, and a bulk SMS request. Import the JSON in
               Postman, then set the collection&apos;s <code>apiKey</code>{" "}
               variable. Replace the sample numbers with registered
-              HansariaConnect mobile numbers. Bulk sends queue up to 1,000
-              unique recipients; the collection saves the returned job ID for
-              the status check. SMS uses Twilio and does not need a
+              HansariaConnect mobile numbers. Bulk sends process up to 1,000
+              unique recipients directly. SMS uses Twilio and does not need a
               <code>fromUserId</code>; in-app sends do. The export contains no
               API secret.
             </p>
@@ -1166,11 +1143,10 @@ console.log("Saved template ID:", result.template._id);`}</code>
               reads each template variable from that contact. Replace{" "}
               <code>loadRecipientsFromYourApp()</code> with your database/API
               query. For cURL, set <code>HANSARIA_BULK_PAYLOAD_JSON</code> to
-              the JSON body generated from those records. Bulk sends queue an
-              asynchronous job and return a{" "}
-              <code>jobId</code> and <code>statusUrl</code>; keep the bulk
-              worker running to process the job. Each request accepts up to
-              1,000 recipients.
+              the JSON body generated from those records. The bulk API sends
+              in the same server request and returns per-recipient sent,
+              failed, and skipped results. It does not create or require a
+              worker. Each request accepts up to 1,000 recipients.
             </p>
           ) : mode === "sms" ? (
             <p className="mt-2 leading-5 text-slate-300">
@@ -1197,8 +1173,9 @@ console.log("Saved template ID:", result.template._id);`}</code>
               For an update intended for this API key&apos;s workspace, use
               this instead of loading contacts from your app and sending a
               recipient list. Users must opt in under HansariaConnect Settings.
-              Store and poll every returned status URL; queued is not a
-              delivery receipt.
+              The API sends in-app recipients during the request and returns
+              per-recipient sent, failed, and skipped results. This broadcast
+              uses the same server API; no separate worker is required.
             </p>
             <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-black/30 p-3">
               <code>{workspaceBroadcastSnippet}</code>
@@ -1214,8 +1191,8 @@ console.log("Saved template ID:", result.template._id);`}</code>
               Copy workspace broadcast example
             </button>
             <p className="mt-2 leading-5 text-slate-400">
-              The default limit is 1,000 queued messages per API key per
-              minute. On HTTP 429, retry from a durable background job after
+              The default limit is 1,000 messages per API key per minute.
+              On HTTP 429, retry from a durable application job after
               the indicated delay rather than sleeping inside a web request.
             </p>
           </div>

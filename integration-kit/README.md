@@ -120,22 +120,15 @@ const result = await client.sendSmsToMany(
   { templateId: "YOUR_APPROVED_TEMPLATE_ID", adminId: "YOUR_WORKSPACE_ID" },
 );
 
-console.log(result.queued, "SMS queued");
-console.log(result.statusUrl); // poll this for per-recipient results
+console.log(result.status, "bulk SMS status");
+console.log(result.recipients); // per-recipient initial Twilio status
 ```
 
-Carrier SMS bulk requests accept up to 1000 registered recipients. The server
-**queues** the job (HTTP `202`) and a background worker sends each message at
-the SMS provider's pace, retrying failures — this keeps a large send from
-timing out. Poll `result.statusUrl` (or `GET /api/v1/messages/bulk/{jobId}`)
-until `status` is `completed`/`partial`/`failed` to read each recipient's
-`sent`/`failed`/`skipped` result. An initial `queued` provider status is not a
-delivery receipt. Provider charges may apply per SMS.
-
-> **Bulk job retention:** both in-app and SMS bulk sends (`POST
-> /api/v1/messages/bulk`) create a job you poll through `GET
-> /api/v1/messages/bulk/{jobId}`. Those job records (status + per-recipient
-> results) are auto-deleted 14 days after creation.
+Carrier SMS bulk requests accept up to 50 registered recipients. The server
+submits them directly to Twilio during the API request and returns the
+per-recipient initial provider status. It does not create a bulk job or use a
+background worker. An initial `queued` provider status is not a delivery
+receipt. Provider charges may apply per SMS.
 
 ---
 
@@ -237,12 +230,11 @@ Returns `503` if the server's SMS channel is not configured.
 
 Queue an explicit list of up to 1000 registered recipients for carrier SMS.
 Each recipient uses `toUserId` (a registered mobile number or account ID),
-optional `language`, and its own `variables` object. The request returns `202`
-with a `statusUrl`; a background worker sends each SMS at the SMS provider's
-pace and retries failures. Poll `statusUrl` for per-recipient `sent` / `failed`
-/ `skipped` results. Do not pass `recipientScope`, `fromUserId`, or
+optional `language`, and its own `variables` object. The request sends directly
+and returns per-recipient status results; it does not create a bulk job or use
+a background worker. Do not pass `recipientScope`, `fromUserId`, or
 `fromPhoneNumber` for SMS. Without `deliveryChannel: "sms"`, this endpoint
-queues an in-app bulk job instead.
+also sends in-app recipients directly and returns per-recipient results.
 
 ---
 

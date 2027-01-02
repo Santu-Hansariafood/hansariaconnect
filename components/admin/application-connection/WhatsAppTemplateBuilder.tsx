@@ -21,7 +21,7 @@ import type { BuilderTemplate } from "./types";
 type SendResult = {
   ok: boolean;
   text: string;
-  kind: "info" | "sent" | "queued" | "error";
+  kind: "info" | "sent" | "error";
 };
 type ConnectionMethod = "cURL" | "JavaScript" | "Python" | "PHP";
 
@@ -403,8 +403,15 @@ echo $body;`,
       const result = (await response.json().catch(() => null)) as {
         error?: string;
         message?: unknown;
-        jobId?: string;
-        statusUrl?: string;
+        sent?: number;
+        failed?: number;
+        skipped?: number;
+        status?: string;
+        recipients?: Array<{
+          recipient?: string;
+          status?: string;
+          error?: string;
+        }>;
       } | null;
       if (!response.ok) {
         const errorMessage =
@@ -415,10 +422,10 @@ echo $body;`,
       }
       setSendResult({
         ok: true,
-        kind: isBulkSend ? "queued" : "sent",
+        kind: isBulkSend ? "sent" : "sent",
         text:
           isBulkSend
-            ? `Queued ${recipients.length} recipient(s). Job ID: ${result?.jobId || "unknown"}. Check ${result?.statusUrl || "the bulk job status endpoint"} for progress.`
+            ? `Delivered ${result?.sent || 0} of ${recipients.length} in-app recipient(s); ${result?.failed || 0} failed, ${result?.skipped || 0} skipped.`
             : "Message created. App notification follows the recipient's notification settings.",
       });
     } catch (error: unknown) {
@@ -632,8 +639,6 @@ echo $body;`,
                 {clockTime}
                 {sendResult?.kind === "sent" ? (
                   <CheckCheck className="h-3.5 w-3.5 text-[#53bdeb]" />
-                ) : sendResult?.kind === "queued" ? (
-                  <span className="font-medium">Queued</span>
                 ) : (
                   <span>Preview only</span>
                 )}
@@ -682,7 +687,7 @@ echo $body;`,
           style your app uses; the request includes this profile, template,
           language, and current recipient selection. The JSON body decides
           single versus bulk automatically: <code>toUserId</code> sends one;
-          <code>recipients</code> queues a batch.
+          <code>recipients</code> sends a batch directly.
         </p>
         <div
           className="mt-3 flex flex-wrap gap-2"
@@ -770,7 +775,7 @@ echo $body;`,
           <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
             {sendChannel === "sms"
               ? "Sends up to 50 registered Indian mobile numbers directly through Twilio, without creating an in-app bulk job. Twilio charges may apply per SMS."
-              : "One registered number sends one chat message. Two or more automatically queue a bulk job (up to 1,000 accounts), delivered one recipient at a time."}
+              : "One or more registered numbers receive chat messages directly in this API request (up to 1,000 accounts). No separate worker or pending bulk job is used."}
           </span>
         </div>
         {sendChannel === "sms" ? (

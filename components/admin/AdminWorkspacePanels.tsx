@@ -773,7 +773,7 @@ export function AdminProfilePanel({
             Send with HFConnect Template
           </h2>
           <p className="mt-1 text-sm leading-6 text-slate-600 dark:text-slate-400">
-            Choose In-app chat to create chat messages or queue a bulk send.
+            Choose In-app chat to create and send chat messages directly.
             Choose Carrier SMS to send up to 50 numbers directly through
             Twilio without putting them on the in-app queue. SMS requires a
             send-enabled API key, registered Indian mobile numbers, an approved

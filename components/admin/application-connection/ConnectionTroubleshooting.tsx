@@ -81,11 +81,10 @@ export default function ConnectionTroubleshooting() {
         profile phone alone is not a sender account.
       </p>
       <p className="text-sm leading-6 text-slate-600 dark:text-slate-400">
-        Bulk sends return HTTP <code>202</code> with a <code>jobId</code> and{" "}
-        <code>statusUrl</code> as soon as the request is accepted. Poll the
-        status URL with the same API key to track each recipient; the VPS bulk
-        worker processes up to 10 recipients concurrently and retries temporary
-        failures. A batch can include up to 1,000 unique recipients. These
+        Bulk sends are processed by the same application server during the API
+        request and return per-recipient <code>sent</code>, <code>failed</code>,
+        and <code>skipped</code> results. No separate worker, <code>jobId</code>,
+        or <code>statusUrl</code> is used. A batch can include up to 1,000 unique recipients. These
         endpoints deliver in-app chat messages, not carrier SMS.
       </p>
     </>

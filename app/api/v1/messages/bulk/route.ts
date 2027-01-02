@@ -5,15 +5,25 @@ import { z } from "zod";
 import { normalizeIndianMobile } from "@/lib/auth/normalizeIndianMobile";
 import { validateMessageApiKey } from "@/lib/apiKeyAuth";
 import { connectDB } from "@/lib/db/db";
-import { encryptBulkMessageJobPayload } from "@/lib/crypto";
-import BulkMessageJob from "@/models/message/BulkMessageJob";
+import {
+  decryptDirectMessageContent,
+  encryptDirectMessageContent,
+} from "@/lib/crypto";
+import Message from "@/models/message/Message";
+import Conversation from "@/models/conversation/Conversation";
 import User from "@/models/user/User";
 import Admin from "@/models/admin/Admin";
 import AdminTemplate from "@/models/admin/AdminTemplate";
 import { joinTemplateParts, renderMessageTemplate } from "@/lib/messageTemplates";
 import { getLocalizedTemplateText } from "@/lib/templateTranslations";
 import { readJsonRequestBody } from "@/lib/apiRequestBody";
-import { isSmsConfigured } from "@/lib/sms";
+import { isSmsConfigured, sendSmsMessage } from "@/lib/sms";
+import {
+  invalidateDirectMessages,
+  invalidateUserConversations,
+} from "@/lib/redis/redis";
+import { emitDirectMessageReceived } from "@/lib/socketEmitter";
+import { dispatchWebhookEvent } from "@/lib/webhooks";
 import {
   applyApiRateLimitHeaders,
   consumeApiRateLimit,
@@ -21,7 +31,7 @@ import {
 } from "@/lib/apiRateLimit";
 
 const MAX_RECIPIENTS = 1000;
-const MAX_SMS_RECIPIENTS = 1000;
+const MAX_SMS_RECIPIENTS = 50;
 const MAX_SMS_LENGTH = 1600;
 const messageTypes = ["image", "video", "voice", "pdf", "excel", "file"] as const;
 const senderPhoneSchema = z.union([
@@ -119,31 +129,6 @@ const isHttpsUrl = (value: string) => {
   } catch {
     return false;
   }
-};
-
-/**
- * The public origin to use in returned URLs. Behind a reverse proxy
- * `req.nextUrl.origin` resolves to the app's internal address (e.g.
- * http://localhost:4000), which leaks the wrong base URL to API callers.
- * Prefer an explicitly configured public URL, then the forwarded request
- * headers set by the proxy, and fall back to the request origin locally.
- */
-const resolvePublicOrigin = (req: NextRequest): string => {
-  const configured = process.env.NEXT_PUBLIC_APP_URL?.trim();
-  if (configured) return configured.replace(/\/+$/, "");
-
-  const forwardedHost = req.headers
-    .get("x-forwarded-host")
-    ?.split(",")[0]
-    ?.trim();
-  const host =
-    forwardedHost || req.headers.get("host")?.split(",")[0]?.trim();
-  if (host) {
-    const proto =
-      req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() || "https";
-    return `${proto}://${host}`;
-  }
-  return req.nextUrl.origin;
 };
 
 export async function POST(req: NextRequest) {
@@ -765,94 +750,247 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    /*
-     * Both channels are queued and delivered by the background worker: in-app
-     * jobs write chat messages, SMS jobs send carrier messages. Queueing keeps
-     * a large send (up to 1000 recipients) from blocking the HTTP request and
-     * lets failed SMS retry automatically. Callers poll the returned statusUrl.
-     */
-    const preparedBatches: (typeof preparedMessages)[] = [];
-    for (let offset = 0; offset < preparedMessages.length; offset += MAX_RECIPIENTS) {
-      preparedBatches.push(
-        preparedMessages.slice(offset, offset + MAX_RECIPIENTS),
-      );
-    }
-    if (!preparedBatches.length) preparedBatches.push([]);
+    if (isSmsBulk) {
+      const smsResults: Array<{
+        recipient: string;
+        toUserId: string;
+        status: string;
+        messageId?: string;
+        error?: string;
+      }> = new Array(preparedMessages.length);
+      let nextIndex = 0;
 
-    const jobs = [];
-    for (const [batchIndex, batch] of preparedBatches.entries()) {
-      const batchSkipped = batchIndex === 0 ? skippedRecipients : [];
-      const jobId = new Types.ObjectId();
-      const jobRecipients = [
-        ...batch.map((item) => ({
-          recipient: item.recipient,
-          toUserId: item.toUserId,
-          status: "pending" as const,
-          attempts: 0,
-        })),
-        ...batchSkipped,
-      ];
-      const jobPayload = JSON.stringify([
-        ...batch.map((item) => ({
-          toUserId: item.toUserId,
-          smsTo: item.smsTo || "",
-          text: item.text,
-          mediaUrl: item.mediaUrl,
-          fileName: item.fileName,
-          fileSize: item.fileSize,
-          type: item.type,
-          buttons: savedTemplate?.buttons || [],
-        })),
-        ...batchSkipped.map(() => ({
-          toUserId: "",
-          smsTo: "",
-          text: "",
-          mediaUrl: "",
-          fileName: "",
-          fileSize: "",
-          type: "text" as const,
-          buttons: [],
-        })),
-      ]);
-      const job = await BulkMessageJob.create({
-        _id: jobId,
-        apiKeyId: String(authResult.apiKey._id),
-        senderId,
-        deliveryChannel: isSmsBulk ? "sms" : "in-app",
-        templateName: savedTemplateName,
-        status: "queued",
-        payload: encryptBulkMessageJobPayload(String(jobId), jobPayload),
-        recipients: jobRecipients,
-      });
-      jobs.push({
-        jobId: String(job._id),
-        status: job.status,
-        queued: batch.length,
-        statusUrl: new URL(
-          `/api/v1/messages/bulk/${String(job._id)}`,
-          resolvePublicOrigin(req),
-        ).toString(),
-      });
-    }
-
-    const response = NextResponse.json(
-      {
-        success: true,
-        ...(isSmsBulk ? { deliveryChannel: "sms" } : {}),
-        ...(recipientScope ? { recipientScope, eligible: preparedMessages.length } : {}),
-        queued: preparedMessages.length,
-        skipped: skippedRecipients.length,
-        jobs,
-        ...(jobs.length === 1
-          ? {
-              jobId: jobs[0].jobId,
-              statusUrl: jobs[0].statusUrl,
+      const sendSmsBatch = async () => {
+        while (nextIndex < preparedMessages.length) {
+          const index = nextIndex++;
+          const message = preparedMessages[index];
+          try {
+            if (!message.smsTo) {
+              throw new Error("Recipient has no normalized mobile number");
             }
-          : {}),
-        status: "queued",
-      },
-      { status: 202 },
+            const sent = await sendSmsMessage({
+              to: message.smsTo,
+              body: message.text,
+            });
+            smsResults[index] = {
+              recipient: message.recipient,
+              toUserId: message.toUserId,
+              status: sent.status,
+              messageId: sent.sid,
+            };
+          } catch (error: unknown) {
+            console.error(
+              `[api/v1/messages/bulk] Direct SMS failed for recipient ${index} (request ${requestId}):`,
+              error,
+            );
+            smsResults[index] = {
+              recipient: message.recipient,
+              toUserId: message.toUserId,
+              status: "failed",
+              error: "Twilio could not submit this SMS.",
+            };
+          }
+        }
+      };
+
+      await Promise.all(
+        Array.from(
+          { length: Math.min(3, preparedMessages.length) },
+          sendSmsBatch,
+        ),
+      );
+
+      const failed = smsResults.filter((item) => item.error).length;
+      const submitted = smsResults.length - failed;
+      const skipped = skippedRecipients.map((item) => ({
+        recipient: item.recipient,
+        toUserId: item.toUserId,
+        status: "skipped" as const,
+        error: item.error,
+      }));
+      const response = NextResponse.json({
+        success: failed === 0 && skipped.length === 0,
+        deliveryChannel: "sms",
+        status:
+          failed === 0 && skipped.length === 0
+            ? "completed"
+            : submitted > 0
+              ? "partial"
+              : "failed",
+        total: recipients.length,
+        submitted,
+        failed,
+        skipped: skipped.length,
+        queued: 0,
+        recipients: [...smsResults, ...skipped],
+        template: savedTemplateName,
+        message:
+          "SMS requests were submitted directly to Twilio; initial statuses are not final carrier delivery receipts.",
+      });
+      applyApiRateLimitHeaders(response.headers, rateLimit);
+      return response;
+    }
+
+    const inAppResults: Array<{
+      recipient: string;
+      toUserId: string;
+      status: "sent" | "failed";
+      messageId?: string;
+      error?: string;
+    }> = new Array(preparedMessages.length);
+    let nextIndex = 0;
+
+    const sendInAppBatch = async () => {
+      while (nextIndex < preparedMessages.length) {
+        const index = nextIndex++;
+        const message = preparedMessages[index];
+        const senderObjectId = new Types.ObjectId(senderId);
+        const recipientObjectId = new Types.ObjectId(message.toUserId);
+
+        try {
+          const encrypted = {
+            text: encryptDirectMessageContent(
+              senderId,
+              message.toUserId,
+              message.text,
+            ),
+            mediaUrl: encryptDirectMessageContent(
+              senderId,
+              message.toUserId,
+              message.mediaUrl,
+            ),
+            fileName: encryptDirectMessageContent(
+              senderId,
+              message.toUserId,
+              message.fileName,
+            ),
+            fileSize: encryptDirectMessageContent(
+              senderId,
+              message.toUserId,
+              message.fileSize,
+            ),
+          };
+          const created = await Message.create({
+            from: senderObjectId,
+            to: recipientObjectId,
+            apiKeyId: String(authResult.apiKey._id),
+            apiTemplateName: savedTemplateName,
+            type: message.type,
+            ...encrypted,
+            buttons: savedTemplate?.buttons || [],
+            status: "sent",
+          });
+
+          const userA =
+            senderId < message.toUserId
+              ? senderObjectId
+              : recipientObjectId;
+          const userB =
+            senderId < message.toUserId
+              ? recipientObjectId
+              : senderObjectId;
+          await Conversation.findOneAndUpdate(
+            { userA, userB },
+            { userA, userB, lastMessageAt: created.createdAt },
+            { upsert: true, runValidators: true },
+          );
+          await Promise.all([
+            invalidateDirectMessages(senderId, message.toUserId),
+            invalidateUserConversations(senderId),
+            invalidateUserConversations(message.toUserId),
+          ]);
+
+          const payload = {
+            id: String(created._id),
+            from: senderId,
+            to: message.toUserId,
+            type: message.type,
+            text: decryptDirectMessageContent(
+              senderId,
+              message.toUserId,
+              encrypted.text,
+            ),
+            mediaUrl: decryptDirectMessageContent(
+              senderId,
+              message.toUserId,
+              encrypted.mediaUrl,
+            ),
+            fileName: decryptDirectMessageContent(
+              senderId,
+              message.toUserId,
+              encrypted.fileName,
+            ),
+            fileSize: decryptDirectMessageContent(
+              senderId,
+              message.toUserId,
+              encrypted.fileSize,
+            ),
+            buttons: savedTemplate?.buttons || [],
+            timestamp: created.createdAt,
+            status: "sent",
+          };
+          await Promise.all([
+            dispatchWebhookEvent(
+              String(authResult.apiKey.adminId),
+              "message.created",
+              { message: payload },
+            ),
+            emitDirectMessageReceived(senderId, message.toUserId, payload),
+          ]);
+
+          inAppResults[index] = {
+            recipient: message.recipient,
+            toUserId: message.toUserId,
+            status: "sent",
+            messageId: String(created._id),
+          };
+        } catch (error: unknown) {
+          console.error(
+            `[api/v1/messages/bulk] Direct in-app send failed for recipient ${index} (request ${requestId}):`,
+            error,
+          );
+          inAppResults[index] = {
+            recipient: message.recipient,
+            toUserId: message.toUserId,
+            status: "failed",
+            error: "Message could not be sent.",
+          };
+        }
+      }
+    };
+
+    await Promise.all(
+      Array.from(
+        { length: Math.min(10, preparedMessages.length) },
+        sendInAppBatch,
+      ),
     );
+
+    const sent = inAppResults.filter((item) => item.status === "sent").length;
+    const failed = inAppResults.filter((item) => item.status === "failed").length;
+    const skipped = skippedRecipients.map((item) => ({
+      recipient: item.recipient,
+      toUserId: item.toUserId,
+      status: "skipped" as const,
+      error: item.error,
+    }));
+    const response = NextResponse.json({
+      success: failed === 0 && skipped.length === 0,
+      deliveryChannel: "in-app",
+      status:
+        failed === 0 && skipped.length === 0
+          ? "completed"
+          : sent > 0
+            ? "partial"
+            : "failed",
+      total: recipients.length,
+      sent,
+      failed,
+      skipped: skipped.length,
+      queued: 0,
+      recipients: [...inAppResults, ...skipped],
+      template: savedTemplateName,
+    });
     applyApiRateLimitHeaders(response.headers, rateLimit);
     return response;
   } catch (error: unknown) {
