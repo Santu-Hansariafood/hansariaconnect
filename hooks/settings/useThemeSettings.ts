@@ -9,10 +9,8 @@ export const useThemeSettings = (
   onThemeChange: (theme: Theme) => void,
 ) => {
   const [localTheme, setLocalTheme] = useState<Theme | null>(initialTheme);
-  const [loading, setLoading] = useState(false);
 
   const saveTheme = async (updatedTheme: Theme) => {
-    setLoading(true);
     try {
       const response = await fetch("/api/settings", {
         method: "POST",
@@ -26,7 +24,6 @@ export const useThemeSettings = (
     } catch {
       console.log("Theme save failed");
     }
-    setLoading(false);
   };
 
   const updateTheme = (changes: Partial<Theme>) => {
@@ -36,5 +33,5 @@ export const useThemeSettings = (
     saveTheme(updated);
   };
 
-  return { localTheme, updateTheme, loading };
+  return { localTheme, updateTheme };
 };

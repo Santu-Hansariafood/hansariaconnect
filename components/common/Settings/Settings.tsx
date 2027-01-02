@@ -22,6 +22,7 @@ import {
 import { useSettings } from "@/hooks/settings/useSettings";
 import { useThemeSettings } from "@/hooks/settings/useThemeSettings";
 import { useNotifications } from "@/hooks/useNotifications";
+import type { Theme as ChatTheme } from "@/components/pages/ChatWindow/ChatWindowTypes";
 import {
   ApiCacheTTL,
   cachedFetch,
@@ -38,6 +39,23 @@ const Navbar = dynamic(() => import("@/components/common/Navbar/Navbar"), {
 });
 
 type NotificationKey = "messages" | "groups" | "enabled" | "vibrate";
+type SettingsTheme = {
+  primary: string;
+  secondary: string;
+  wallpaper: string;
+  wallpaperImage?: string;
+  textSize: string;
+};
+type SettingsProps = {
+  user: {
+    id?: string | number;
+    name?: string;
+    photo?: string;
+  };
+  theme: SettingsTheme;
+  onThemeChange: (theme: SettingsTheme) => void;
+  onLogout: () => void;
+};
 
 const notificationKeys: NotificationKey[] = ["messages", "groups", "enabled"];
 
@@ -51,7 +69,7 @@ const notificationKeys: NotificationKey[] = ["messages", "groups", "enabled"];
 const isAndroidWebViewEnvironment = (): boolean =>
   typeof navigator !== "undefined" && /; wv\)/i.test(navigator.userAgent);
 
-const Settings = ({ user, theme, onThemeChange, onLogout }: any) => {
+const Settings = ({ user, theme, onThemeChange, onLogout }: SettingsProps) => {
   const { initialTheme } = useSettings();
   const {
     preferences: notifications,
@@ -59,14 +77,19 @@ const Settings = ({ user, theme, onThemeChange, onLogout }: any) => {
     playRingtone,
     pushReady,
     requestPermission,
-    showNotification,
   } = useNotifications(user?.id);
 
-  const {
-    localTheme,
-    updateTheme,
-    loading: themeSaving,
-  } = useThemeSettings(initialTheme || theme, onThemeChange);
+  const { localTheme, updateTheme } = useThemeSettings(
+    initialTheme || theme,
+    (updatedTheme: ChatTheme) =>
+      onThemeChange({
+        primary: updatedTheme.primary,
+        secondary: updatedTheme.secondary ?? theme.secondary,
+        wallpaper: updatedTheme.wallpaper ?? theme.wallpaper,
+        wallpaperImage: updatedTheme.wallpaperImage ?? theme.wallpaperImage,
+        textSize: updatedTheme.textSize ?? theme.textSize,
+      }),
+  );
 
   const colorOptions = [
     { primary: "#0CA678", secondary: "#A2F5BF", name: "Emerald" },
@@ -102,7 +125,12 @@ const Settings = ({ user, theme, onThemeChange, onLogout }: any) => {
   const [ringtoneUploadError, setRingtoneUploadError] = useState<string | null>(null);
   const wallpaperInputRef = useRef<HTMLInputElement | null>(null);
   const ringtoneInputRef = useRef<HTMLInputElement | null>(null);
-  const [browserPerm, setBrowserPerm] = useState<NotificationPermission | "unsupported">("default");
+  const [browserPerm, setBrowserPerm] = useState<
+    NotificationPermission | "unsupported"
+  >(() => {
+    if (typeof window === "undefined") return "default";
+    return "Notification" in window ? Notification.permission : "unsupported";
+  });
   const [permRequesting, setPermRequesting] = useState(false);
   const [pushTestBusy, setPushTestBusy] = useState(false);
   const [pushTestStatus, setPushTestStatus] = useState("");
@@ -249,27 +277,22 @@ const Settings = ({ user, theme, onThemeChange, onLogout }: any) => {
   };
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    if (!("Notification" in window)) {
-      setBrowserPerm("unsupported");
-      return;
-    }
-    setBrowserPerm(Notification.permission);
-
-    if ("permissions" in navigator && (navigator as any).permissions?.query) {
-      (navigator as any).permissions
-        .query({ name: "notifications" })
-        .then((status: any) => {
-          if (!status) return;
-          const onChange = () => {
-            if (typeof window !== "undefined" && "Notification" in window) {
-              setBrowserPerm(Notification.permission);
-            }
-          };
-          status.onchange = onChange;
-        })
-        .catch(() => {});
-    }
+    const updateBrowserPermission = () => {
+      setBrowserPerm(
+        "Notification" in window
+          ? Notification.permission
+          : "unsupported",
+      );
+    };
+    window.addEventListener("focus", updateBrowserPermission);
+    document.addEventListener("visibilitychange", updateBrowserPermission);
+    return () => {
+      window.removeEventListener("focus", updateBrowserPermission);
+      document.removeEventListener(
+        "visibilitychange",
+        updateBrowserPermission,
+      );
+    };
   }, []);
 
   const requestNotificationPermission = async () => {
@@ -295,13 +318,6 @@ const Settings = ({ user, theme, onThemeChange, onLogout }: any) => {
           "This device is not subscribed. Enable HTTPS/browser push support and try again.",
         );
       }
-      await showNotification(
-        "HansariaConnect",
-        "This is how new messages will appear in your system notification center.",
-        `local-test-${Date.now()}`,
-        "/settings",
-        false,
-      );
       const response = await fetch("/api/push/test", {
         method: "POST",
         credentials: "include",
@@ -416,7 +432,7 @@ const Settings = ({ user, theme, onThemeChange, onLogout }: any) => {
       }
 
       updateTheme({ wallpaperImage: data.url, wallpaper: "" });
-    } catch (err: unknown) {
+    } catch {
       setWallpaperUploadError("Upload failed. Please try again.");
     } finally {
       setWallpaperUploading(false);
@@ -456,12 +472,12 @@ const Settings = ({ user, theme, onThemeChange, onLogout }: any) => {
 
   return (
     <div
-      className={`min-h-screen ${!localTheme?.wallpaperImage ? localTheme?.wallpaper : ""} dark:bg-neutral-950 dark:bg-none`}
-      style={backgroundStyle}
+      className={`h-[100dvh] overflow-x-hidden overflow-y-auto overscroll-y-contain scroll-smooth touch-pan-y ${!localTheme?.wallpaperImage ? localTheme?.wallpaper : ""} dark:bg-neutral-950 dark:bg-none`}
+      style={{ ...backgroundStyle, WebkitOverflowScrolling: "touch" }}
     >
       <Navbar user={user} onLogout={onLogout} />
 
-      <div className="max-w-4xl mx-auto px-4 py-6">
+      <div className="mx-auto max-w-4xl px-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-6">
         <motion.div
           initial={{ opacity: 0, y: -20 }}
           animate={{ opacity: 1, y: 0 }}
@@ -813,7 +829,7 @@ const Settings = ({ user, theme, onThemeChange, onLogout }: any) => {
                 ) : browserPerm === "denied" ? (
                   <>
                     <p className="font-semibold text-red-700 dark:text-red-300">Notifications blocked by browser ❌</p>
-                    <p className="text-sm text-red-600 dark:text-red-300 mt-0.5">You've blocked notifications. Enable them in browser settings to receive alerts.</p>
+                    <p className="text-sm text-red-600 dark:text-red-300 mt-0.5">You&apos;ve blocked notifications. Enable them in browser settings to receive alerts.</p>
                   </>
                 ) : (
                   <>
@@ -960,6 +976,12 @@ const Settings = ({ user, theme, onThemeChange, onLogout }: any) => {
             <label className="block text-sm font-medium text-gray-700 dark:text-slate-200 mb-3">
               Notification Ringtone
             </label>
+            <p className="mb-3 text-sm text-gray-500 dark:text-slate-400">
+              The selected ringtone plays while HansariaConnect is open. In
+              the background or when closed, Web Push uses your device&apos;s
+              system notification sound; browsers do not let PWAs choose a
+              custom ringtone for system notifications.
+            </p>
             <div className="grid grid-cols-2 gap-3">
               {ringtoneOptions.map((option) => {
                 const isActive = notifications.ringtone === option.value;

@@ -415,18 +415,8 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
     const isAtBottom = containerScrollRef.current.isAtBottom;
     const el = containerRef?.current ?? null;
 
-    if (fromMe) {
-      const snap = () => scrollToBottom(true);
-      if (typeof window !== "undefined") {
-        window.requestAnimationFrame(() => window.requestAnimationFrame(snap));
-      } else {
-        snap();
-      }
-      return;
-    }
-
     if (isAtBottom) {
-      const snap = () => scrollToBottom(false);
+      const snap = () => scrollToBottom(fromMe);
       if (typeof window !== "undefined") {
         window.requestAnimationFrame(() => window.requestAnimationFrame(snap));
       } else {

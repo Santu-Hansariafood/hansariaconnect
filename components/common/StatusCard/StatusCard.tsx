@@ -17,6 +17,9 @@ type Status = {
   type: "image" | "video";
   timestamp: string | number | Date;
   views: number;
+  hasUnviewed?: boolean;
+  statusCount?: number;
+  showViews?: boolean;
 };
 
 type StatusCardProps = {
@@ -31,17 +34,23 @@ const StatusCard: React.FC<StatusCardProps> = ({ status, theme }) => {
   return (
     <motion.div
       whileHover={{ scale: 1.02 }}
-      className="flex items-center gap-4 p-4 bg-gray-50 rounded-xl hover:bg-gray-100 transition-colors cursor-pointer dark:bg-slate-800 dark:hover:bg-slate-800"
+      className="flex items-center gap-3 rounded-xl bg-gray-50 p-3 transition-colors hover:bg-gray-100 dark:bg-slate-800 dark:hover:bg-slate-700 sm:gap-4 sm:p-4"
     >
       <div className="relative">
-        <div className="w-14 h-14 rounded-full p-0.5 bg-gradient-to-tr from-emerald-500 to-teal-500">
-          <div className="w-full h-full rounded-full overflow-hidden border-2 border-white">
+        <div
+          className={`h-14 w-14 rounded-full p-[3px] ${
+            status.hasUnviewed === false
+              ? "bg-slate-300 dark:bg-slate-600"
+              : "bg-gradient-to-tr from-emerald-500 to-teal-500"
+          }`}
+        >
+          <div className="h-full w-full overflow-hidden rounded-full border-2 border-white dark:border-slate-800">
             <Image
               src={avatarSrc}
               alt={status.user}
               width={56}
               height={56}
-              className="object-cover"
+              className="h-full w-full object-cover"
             />
           </div>
         </div>
@@ -55,17 +64,23 @@ const StatusCard: React.FC<StatusCardProps> = ({ status, theme }) => {
         )}
       </div>
 
-      <div className="flex-1">
+      <div className="min-w-0 flex-1">
         <h3 className={`font-semibold text-gray-800 dark:text-slate-100 ${theme.textSize || ""}`}>
           {status.user}
         </h3>
-        <p className="text-sm text-gray-500 dark:text-slate-400">{timeAgo}</p>
+        <p className="text-sm text-gray-500 dark:text-slate-400">
+          {status.statusCount && status.statusCount > 1
+            ? `${status.statusCount} updates - ${timeAgo}`
+            : timeAgo}
+        </p>
       </div>
 
-      <div className="flex items-center gap-1 text-gray-500 dark:text-slate-400">
-        <Eye className="w-4 h-4" />
-        <span className="text-sm">{status.views}</span>
-      </div>
+      {status.showViews !== false && (
+        <div className="flex items-center gap-1 text-gray-500 dark:text-slate-400">
+          <Eye className="w-4 h-4" />
+          <span className="text-sm">{status.views}</span>
+        </div>
+      )}
     </motion.div>
   );
 };

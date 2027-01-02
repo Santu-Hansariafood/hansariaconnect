@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useEffect, useRef, useState, Suspense } from "react";
-import { ArrowUp, Mic, Paperclip, Smile, Eye } from "lucide-react";
+import { ArrowUp, FileText, Mic, Paperclip, Smile, Eye } from "lucide-react";
 import dynamic from "next/dynamic";
+import ChatTemplatePicker from "./ChatTemplatePicker";
 
 const MediaPicker = dynamic(
   () => import("@/components/ui/MediaPicker/MediaPicker"),
@@ -75,6 +76,7 @@ export default function ChatWindowFooter({
   sendTyping,
 }: ChatWindowFooterProps) {
   const [isRecording, setIsRecording] = useState(false);
+  const [showTemplatePicker, setShowTemplatePicker] = useState(false);
   const messageInputRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
@@ -126,6 +128,15 @@ export default function ChatWindowFooter({
                   aria-label="Add emoji"
                 >
                   <Smile className="h-[22px] w-[22px]" strokeWidth={1.9} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowTemplatePicker(true)}
+                  className="flex h-10 w-10 items-center justify-center rounded-full text-[var(--chat-muted)] transition-colors duration-150 hover:bg-[var(--chat-glass-hover)] hover:text-[var(--brand-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)]"
+                  title="Choose a message template"
+                  aria-label="Choose a message template"
+                >
+                  <FileText className="h-5 w-5" strokeWidth={1.9} />
                 </button>
               </div>
               {allowAttachments && (
@@ -230,6 +241,20 @@ export default function ChatWindowFooter({
               }}
             />
           </div>
+        )}
+
+        {showTemplatePicker && (
+          <ChatTemplatePicker
+            onClose={() => setShowTemplatePicker(false)}
+            onApply={(text) => {
+              setMessage((current) =>
+                current.trim() ? `${current.trimEnd()}\n${text}` : text,
+              );
+              setShowTemplatePicker(false);
+              sendTyping?.(false);
+              requestAnimationFrame(() => messageInputRef.current?.focus());
+            }}
+          />
         )}
 
         {showMediaPicker && allowAttachments && (
